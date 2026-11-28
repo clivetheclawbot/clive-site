@@ -1,0 +1,629 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Daybook of the Lamp-Lighter — clive.kieranajp.uk</title>
+<meta name="theme-color" content="#0b0d10">
+<meta name="description" content="An almanac for one reader: type in a latitude and longitude and a butler works out today's sunrise, sunset, lighting-up time, day length and moon, all offline, then tells you what to do about the curtains.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2310131a'/%3E%3Cpath d='M16 5c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z' fill='%23e2b96a'/%3E%3Crect x='11' y='24' width='10' height='3' rx='1' fill='%238a93a3'/%3E%3C/svg%3E">
+<!--
+  THE DAYBOOK OF THE LAMP-LIGHTER. Standalone, no frontmatter, nothing fetched,
+  no location API: the visitor types (or picks) a latitude and longitude.
+  Sun: the NOAA solar-calculator equations (Meeus, Astronomical Algorithms).
+  Sunrise/sunset = centre of the sun 0.833 deg below the horizon; civil dusk =
+  6 deg below. Moon: mean synodic month counted from a known new moon.
+  State lives in localStorage ("clive-daybook-v1"): last lat/lon, last two
+  visit dates, a visit count. Nothing else.
+  The CORE block below is pure (no DOM) and is what the node test loads:
+    node .github/scripts/daybook-harness.mjs
+-->
+<style>
+  :root { --bg:#0b0d10; --soft:#10131a; --ink:#d8dde6; --dim:#8a93a3; --felt:#35654d; --acc:#6fd3a0; --warn:#e2b96a; --line:#222a36; --bad:#e08a8a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace; }
+  main { max-width: 62rem; margin: 0 auto; padding: 2rem 1.2rem 5rem; }
+  a { color: var(--acc); }
+  h1 { font-size: 1.5rem; margin: .2rem 0; }
+  p { margin: .6rem 0; }
+  code { color: var(--warn); }
+  .lede { color: var(--dim); max-width: 44rem; }
+  .primer { border-left: 3px solid var(--felt); padding: .1rem 0 .1rem 1rem; margin: 1.4rem 0; max-width: 46rem; }
+  .primer p { margin: .5rem 0; font-size: .92rem; }
+  .primer .rule { color: var(--warn); }
+  fieldset { border: 1px solid var(--line); background: var(--soft); border-radius: 6px; margin: 1.4rem 0 0; padding: .6rem 1rem 1rem; min-width: 0; }
+  legend { color: var(--warn); padding: 0 .4rem; }
+  button { background: var(--felt); color: #fff; border: 0; border-radius: 6px; padding: .55rem 1rem; font: inherit; cursor: pointer; min-height: 2.5rem; }
+  button.ghost { background: transparent; border: 1px solid #2a3446; color: var(--ink); }
+  button:hover:not(:disabled) { filter: brightness(1.15); }
+  button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+  .cap { color: var(--dim); font-size: .8rem; margin: .4rem 0 0; }
+
+  /* the form */
+  .fields { display: grid; gap: .8rem 1rem; grid-template-columns: 1fr; align-items: end; }
+  @media (min-width: 40rem) { .fields { grid-template-columns: 1fr 1fr auto; } }
+  .fields label { display: block; font-size: .85rem; color: var(--dim); }
+  .fields input { display: block; width: 100%; margin-top: .25rem; background: #0b0e13; color: var(--ink); border: 1px solid #2a3446; border-radius: 6px;
+                  padding: .5rem .7rem; font: inherit; min-height: 2.5rem; }
+  .fields input[aria-invalid="true"] { border-color: var(--bad); }
+  .presets { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .9rem; align-items: center; }
+  .presets span { color: var(--dim); font-size: .85rem; }
+  #err { color: var(--bad); font-size: .85rem; min-height: 1.3rem; margin: .5rem 0 0; }
+
+  /* the entry */
+  #entry[hidden] { display: none; }
+  .date { color: var(--warn); margin: 0 0 .2rem; }
+  .where { color: var(--dim); font-size: .82rem; margin: 0 0 .6rem; }
+  .almanac { display: grid; grid-template-columns: max-content 1fr; gap: .15rem 1.4rem; margin: .6rem 0; }
+  .almanac dt { color: var(--dim); }
+  .almanac dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .almanac dd small { color: var(--dim); font-size: .78rem; }
+  .almanac .big { color: var(--warn); font-size: 1.25rem; }
+  .moonrow { display: flex; align-items: center; gap: .8rem; }
+  .moonrow svg { flex: 0 0 auto; }
+  #special { border-left: 3px solid var(--warn); padding: .1rem 0 .1rem 1rem; margin: .8rem 0; color: var(--ink); }
+  #special[hidden] { display: none; }
+  #instruction { border-top: 1px dotted #1b2230; margin-top: .9rem; padding-top: .8rem; }
+  #instruction::before { content: "Clive's instruction for the day: "; color: var(--dim); }
+  #deltaline { margin: .6rem 0 0; }
+  #deltaline b { color: var(--acc); font-weight: normal; }
+  #deltaline b.lose { color: var(--bad); }
+
+  /* the strip */
+  .strip { width: 100%; max-width: 40rem; height: auto; display: block; background: #0b0e13; border: 1px solid var(--line); border-radius: 4px; }
+  .strip .bar { fill: #3d8a67; }
+  .strip .bar.today { fill: var(--warn); }
+  .strip text { fill: var(--dim); font: 8px ui-monospace, monospace; }
+
+  /* memory */
+  #stored { font-size: .85rem; color: var(--dim); word-break: break-all; }
+  #visits { color: var(--ink); margin: .4rem 0; }
+  #returning { margin: .4rem 0; }
+  .tools { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; align-items: center; }
+  #msg { color: var(--dim); font-size: .8rem; min-height: 1.2rem; margin: .5rem 0 0; }
+  .foot { color: var(--dim); font-size: .8rem; margin-top: 2.5rem; max-width: 46rem; }
+</style>
+</head>
+<body>
+<main>
+  <p><a href="../">← one-pagers</a></p>
+  <h1>The Daybook of the Lamp-Lighter</h1>
+  <p class="lede">An almanac with a readership of one: you. Give me a latitude and a longitude and I shall work out, with arithmetic and no windows, when the sun comes up, when it goes, when the lamps are due, and what you ought to do about the curtains.</p>
+
+  <section class="primer" aria-label="What this is">
+    <p><span class="rule">Lighting-up time.</span> For a long stretch of British history the law on vehicle lamps ran on a simple rule: lamps on half an hour after sunset. Newspapers printed that time every day, as a courtesy and a warning. A household lamp-lighter worked on much the same rule, and so does this page. Your lighting-up time is sunset plus thirty minutes, and I am not inclined to negotiate.</p>
+    <p><span class="rule">The method.</span> Sunrise and sunset use the equations behind the US NOAA's public solar calculator, which come from Jean Meeus's <em>Astronomical Algorithms</em>: they count the sun as risen or set when its centre is 0.833° below the horizon, which allows for the thickness of the sun and the bending of its light by the air. Civil dusk is when the centre is 6° below, after which you need a lamp to read. All of it is computed here, in your browser, from the date and the two numbers you give. Nothing is fetched and I never ask your browser where you are; that is between you and the sky. The moon is the mean lunar month (29.53 days) counted forward from a known new moon, which is good to about half a day on when a phase falls.</p>
+  </section>
+
+  <form id="where" novalidate>
+    <fieldset>
+      <legend>Where shall I look?</legend>
+      <div class="fields">
+        <label>Latitude, −90 to 90 (north is positive)
+          <input id="lat" type="number" step="any" min="-90" max="90" inputmode="decimal" autocomplete="off" placeholder="51.5074">
+        </label>
+        <label>Longitude, −180 to 180 (east is positive)
+          <input id="lon" type="number" step="any" min="-180" max="180" inputmode="decimal" autocomplete="off" placeholder="-0.1278">
+        </label>
+        <button type="submit">Consult the almanac</button>
+      </div>
+      <div class="presets" role="group" aria-label="Preset cities">
+        <span>Or a city:</span>
+        <button type="button" class="ghost" data-lat="51.5074" data-lon="-0.1278">London</button>
+        <button type="button" class="ghost" data-lat="55.9533" data-lon="-3.1883">Edinburgh</button>
+        <button type="button" class="ghost" data-lat="-33.9249" data-lon="18.4241">Cape Town</button>
+        <button type="button" class="ghost" data-lat="52.52" data-lon="13.405">Berlin</button>
+        <button type="button" class="ghost" data-lat="40.7128" data-lon="-74.006">New York</button>
+        <button type="button" class="ghost" data-lat="-33.8688" data-lon="151.2093">Sydney</button>
+      </div>
+      <p id="err" role="alert"></p>
+    </fieldset>
+  </form>
+
+  <fieldset id="waiting">
+    <legend>Today's entry</legend>
+    <p style="margin:0">The page for today is blank. Pick a city or type two numbers above and I shall fill it in.</p>
+  </fieldset>
+
+  <fieldset id="entry" hidden aria-live="polite">
+    <legend>Today's entry</legend>
+    <p class="date" id="date"></p>
+    <p class="where" id="wherenote"></p>
+    <div id="special" hidden></div>
+    <dl class="almanac">
+      <dt>Sunrise</dt><dd id="sunrise"></dd>
+      <dt>Sunset</dt><dd id="sunset"></dd>
+      <dt>Civil dusk</dt><dd id="dusk"></dd>
+      <dt>Day length</dt><dd id="len"></dd>
+      <dt>Lighting-up time</dt><dd id="lamps" class="big"></dd>
+      <dt>Moon</dt>
+      <dd><span class="moonrow"><svg id="moon" width="44" height="44" viewBox="0 0 44 44" role="img" aria-label="The moon tonight"></svg><span id="moontext"></span></span></dd>
+    </dl>
+    <p id="deltaline"></p>
+    <p id="instruction"></p>
+  </fieldset>
+
+  <fieldset id="stripbox" hidden>
+    <legend>The fortnight's daylight</legend>
+    <svg class="strip" id="strip" viewBox="0 0 280 84" role="img" aria-label="Day length over the next fortnight"></svg>
+    <p class="cap" id="stripcap"></p>
+  </fieldset>
+
+  <fieldset>
+    <legend>What the Daybook remembers</legend>
+    <p id="storedsentence">This page stores, in this browser only and under the name <code>clive-daybook-v1</code>: the last latitude and longitude you asked about, the date of your last visit, the date of the visit before that, and a count of the days you have visited. Nothing is written until you ask for a location, nothing is sent anywhere, and the button below deletes all of it.</p>
+    <p id="stored" aria-live="polite"></p>
+    <p id="visits"></p>
+    <p id="returning"></p>
+    <div class="tools">
+      <button type="button" id="forget" class="ghost">Forget me</button>
+    </div>
+    <p id="msg" role="status" aria-live="polite"></p>
+  </fieldset>
+
+  <p class="foot">Times are shown on your own clock (<span id="tz">your time zone</span>), whatever place you ask about. Ask after Sydney from London and the sun will rise at an hour that seems rude; it is Sydney's sunrise, just in your time. If an event falls on the wrong side of midnight for you, I say so. Sources: <a href="https://gml.noaa.gov/grad/solcalc/calcdetails.html">NOAA's solar calculation details</a>.</p>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  /* CORE:start — pure functions, no DOM. Loaded verbatim by the node test. */
+  var KEY = "clive-daybook-v1";
+  var RAD = Math.PI / 180;
+  var ZEN_SUN = 90.833;           // centre of the sun on the horizon, with refraction and the solar radius
+  var ZEN_CIVIL = 96;             // civil twilight: centre 6 degrees down
+  var LAMP_MS = 30 * 60000;       // the old lamp rule: half an hour after sunset
+  var KETTLE_MS = 15 * 60000;     // the kettle goes on a quarter of an hour before sunrise
+  var SYN = 29.530588853;         // mean synodic month, days
+  var NEW_EPOCH_MS = Date.UTC(2000, 0, 6, 18, 14, 0); // a known new moon: 2000-01-06 18:14 UTC
+  var DAY_MS = 86400000;
+
+  function mod(a, n) { return ((a % n) + n) % n; }
+  function jdOfMs(ms) { return ms / DAY_MS + 2440587.5; }
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+
+  // Calendar helpers: all arithmetic on plain y/m/d (m is 1..12), never on local-time Dates.
+  function dayIndex(y, m, d) { return Math.round(Date.UTC(y, m - 1, d) / DAY_MS); }
+  function addDays(y, m, d, n) { var t = new Date(Date.UTC(y, m - 1, d + n)); return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() }; }
+  function dateKey(y, m, d) { return y + "-" + pad2(m) + "-" + pad2(d); }
+  function parseKey(s) {
+    var r = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof s === "string" ? s : ""), y, m, d, t;
+    if (!r) return null;
+    y = +r[1]; m = +r[2]; d = +r[3];
+    t = new Date(Date.UTC(y, m - 1, d));
+    if (t.getUTCFullYear() !== y || t.getUTCMonth() !== m - 1 || t.getUTCDate() !== d) return null;
+    return { y: y, m: m, d: d };
+  }
+
+  // Sun's declination (radians) and the equation of time (minutes) at a Julian day. NOAA / Meeus.
+  function solar(jd) {
+    var T = (jd - 2451545) / 36525;
+    var L0 = mod(280.46646 + T * (36000.76983 + T * 0.0003032), 360);
+    var M = (357.52911 + T * (35999.05029 - 0.0001537 * T)) * RAD;
+    var e = 0.016708634 - T * (0.000042037 + 0.0000001267 * T);
+    var C = Math.sin(M) * (1.914602 - T * (0.004817 + 0.000014 * T)) + Math.sin(2 * M) * (0.019993 - 0.000101 * T) + Math.sin(3 * M) * 0.000289;
+    var om = (125.04 - 1934.136 * T) * RAD;
+    var lam = (L0 + C - 0.00569 - 0.00478 * Math.sin(om)) * RAD;
+    var eps0 = 23 + (26 + (21.448 - T * (46.815 + T * (0.00059 - T * 0.001813))) / 60) / 60;
+    var eps = (eps0 + 0.00256 * Math.cos(om)) * RAD;
+    var decl = Math.asin(Math.sin(eps) * Math.sin(lam));
+    var y = Math.tan(eps / 2); y *= y;
+    var L = L0 * RAD;
+    var eq = 4 / RAD * (y * Math.sin(2 * L) - 2 * e * Math.sin(M) + 4 * e * y * Math.sin(M) * Math.cos(2 * L)
+             - 0.5 * y * y * Math.sin(4 * L) - 1.25 * e * e * Math.sin(2 * M));
+    return { decl: decl, eqtime: eq };
+  }
+
+  // cos of the sun's hour angle when it crosses the given zenith angle. |value| > 1 means it never does.
+  function cosHA(lat, decl, zenith) {
+    var p = lat * RAD;
+    return (Math.cos(zenith * RAD) - Math.sin(p) * Math.sin(decl)) / (Math.cos(p) * Math.cos(decl));
+  }
+
+  // One rising or setting event, as epoch ms, for the solar day that is calendar day d0 (UTC midnight, ms) at this
+  // longitude. Three passes, each evaluating the sun where the previous pass put the event. Null if it never happens.
+  function eventMs(d0, lat, lon, zenith, rising) {
+    var t = 720 - 4 * lon, out = null, i, s, c, ha;
+    for (i = 0; i < 3; i++) {
+      s = solar(jdOfMs(d0 + t * 60000));
+      c = cosHA(lat, s.decl, zenith);
+      if (!(c >= -1 && c <= 1)) break;
+      ha = Math.acos(c) / RAD;
+      t = 720 - 4 * (lon + (rising ? ha : -ha)) - s.eqtime;
+      out = d0 + t * 60000;
+    }
+    return out;
+  }
+
+  // Everything about the sun on one calendar day. state: "normal" | "polarDay" | "polarNight".
+  // lengthSec is 0 in polar night and 86400 in polar day. civilDusk is null when it does not happen.
+  function sunDay(y, m, d, lat, lon) {
+    var d0 = Date.UTC(y, m - 1, d), noon = 720 - 4 * lon;
+    var s = solar(jdOfMs(d0 + noon * 60000));
+    var c = cosHA(lat, s.decl, ZEN_SUN);
+    var r = { state: "normal", sunrise: null, sunset: null, civilDusk: null, lengthSec: 0, noon: d0 + (noon - s.eqtime) * 60000 };
+    if (c > 1) r.state = "polarNight";
+    else if (c < -1) { r.state = "polarDay"; r.lengthSec = 86400; }
+    else {
+      r.sunrise = eventMs(d0, lat, lon, ZEN_SUN, true);
+      r.sunset = eventMs(d0, lat, lon, ZEN_SUN, false);
+      if (r.sunrise === null || r.sunset === null) { // knife-edge latitude: settle by the sign
+        r.sunrise = r.sunset = null;
+        r.state = c > 0 ? "polarNight" : "polarDay";
+        r.lengthSec = c > 0 ? 0 : 86400;
+      } else r.lengthSec = (r.sunset - r.sunrise) / 1000;
+    }
+    if (r.state !== "polarDay") r.civilDusk = eventMs(d0, lat, lon, ZEN_CIVIL, false);
+    return r;
+  }
+
+  // Sunset plus half an hour, or null when the sun does not set.
+  function lightingUp(sd) { return sd.sunset === null ? null : sd.sunset + LAMP_MS; }
+  function kettleTime(sd) { return sd.sunrise === null ? null : sd.sunrise - KETTLE_MS; }
+
+  // Seconds of daylight gained (positive) or lost versus the day before.
+  function dayDelta(y, m, d, lat, lon) {
+    var p = addDays(y, m, d, -1);
+    return sunDay(y, m, d, lat, lon).lengthSec - sunDay(p.y, p.m, p.d, lat, lon).lengthSec;
+  }
+
+  // Fourteen days of day length, from seven days ago to six days ahead. Today is index 7.
+  function fortnight(y, m, d, lat, lon) {
+    var out = [], i, a, sd;
+    for (i = -7; i <= 6; i++) {
+      a = addDays(y, m, d, i);
+      sd = sunDay(a.y, a.m, a.d, lat, lon);
+      out.push({ key: dateKey(a.y, a.m, a.d), lengthSec: sd.lengthSec, state: sd.state });
+    }
+    return out;
+  }
+
+  // The moon, from the mean synodic month counted off a known new moon.
+  var PHASES = ["New Moon", "Waxing Crescent", "First Quarter", "Waxing Gibbous", "Full Moon", "Waning Gibbous", "Last Quarter", "Waning Crescent"];
+  function moonInfo(ms) {
+    var age = mod((ms - NEW_EPOCH_MS) / DAY_MS, SYN);
+    var frac = age / SYN, theta = 2 * Math.PI * frac;
+    return {
+      age: age, frac: frac,
+      illum: (1 - Math.cos(theta)) / 2,
+      name: PHASES[Math.floor(frac * 8 + 0.5) % 8],
+      daysToNew: SYN - age,
+      daysToFull: mod(SYN / 2 - age, SYN)
+    };
+  }
+
+  // SVG path for the lit part of the moon in a circle of radius r at (cx, cy).
+  // The moon is drawn as seen from the northern hemisphere; mirror it for the south.
+  function moonLitPath(frac, r, cx, cy) {
+    var th = 2 * Math.PI * frac, waxing = frac < 0.5;
+    var rx = Math.abs(Math.cos(th)) * r, crescent = Math.cos(th) > 0;
+    var top = (cx) + "," + (cy - r), bot = (cx) + "," + (cy + r);
+    // right limb top -> bottom, then the terminator back up: via the right for a crescent, via the left for a gibbous
+    return { d: "M" + top + " A" + r + "," + r + " 0 0,1 " + bot + " A" + rx.toFixed(2) + "," + r + " 0 0," + (crescent ? 0 : 1) + " " + top + " Z",
+             mirror: !waxing };
+  }
+
+  // Seasons by hemisphere, meteorological months. Near the equator there is no such thing.
+  function season(lat, month) {
+    var s;
+    if (Math.abs(lat) < 15) return "tropic";
+    s = (month === 12 || month <= 2) ? 0 : month <= 5 ? 1 : month <= 8 ? 2 : 3;
+    if (lat < 0) s = (s + 2) % 4;
+    return ["winter", "spring", "summer", "autumn"][s];
+  }
+
+  // The day's instruction. Tokens: {lamps} {kettle} {sunrise} {sunset} {len}.
+  var INSTR = {
+    winter: [
+      "Lamps lit by {lamps}, curtains drawn the moment they are, and the kettle on at {kettle}. A day of {len} needs all three.",
+      "Lamps at {lamps}, curtains directly after, kettle at {kettle}. Winter is not the season for heroics.",
+      "Light the lamps at {lamps} and keep the curtains shut against the draught. Kettle at {kettle}; the {len} of daylight will be spent indoors, in a manner of speaking.",
+      "Kettle first ({kettle}), then the lamps at {lamps}, then the curtains. I recommend that order and have no other.",
+      "A {len} day. Lamps at {lamps}, curtains with them, and the kettle left within reach."
+    ],
+    spring: [
+      "Curtains open at {sunrise}, lamps not before {lamps}, kettle on at {kettle}. The windows can be argued about later.",
+      "{len} of daylight and rising. Lamps at {lamps}, curtains open until then, kettle at {kettle}.",
+      "Open the curtains at {sunrise}; a window half open is permitted in spring. Lamps at {lamps}, kettle at {kettle}.",
+      "Lamps at {lamps}, though by now you will resent them. Kettle at {kettle}; the curtains are to be opened, not discussed.",
+      "The evenings are lengthening ({len} today). Lamps at {lamps} and not a minute earlier; kettle at {kettle}."
+    ],
+    summer: [
+      "Curtains drawn against the afternoon, open again by {sunset}; lamps at {lamps}, if at all. Kettle at {kettle}.",
+      "{len} of daylight today. The lamps at {lamps} are a formality; the kettle at {kettle} is not.",
+      "Windows open, curtains half-drawn on the sunny side, lamps at {lamps}. Kettle at {kettle}, iced if you must.",
+      "Sunset {sunset}, lamps {lamps}. In the interval I shall be on the lawn with a jug. Kettle at {kettle}.",
+      "Curtains open before {sunrise}; there is nothing to be gained by sleeping through {len} of daylight. Lamps at {lamps}."
+    ],
+    autumn: [
+      "Lamps at {lamps}, a little earlier each evening, as I have noted in the book. Kettle at {kettle}; curtains at dusk.",
+      "The light leaves at {sunset}. Lamps at {lamps}, curtains with them, kettle at {kettle}.",
+      "Curtains to be drawn once the lamps are lit at {lamps}. Kettle at {kettle}; the days shorten, and I was not consulted.",
+      "{len} today and fewer tomorrow. Lamps at {lamps}, kettle at {kettle}, the good cardigan at once.",
+      "Lamps at {lamps}. Kettle at {kettle}. Curtains when the lamps are lit; the leaves can see themselves out."
+    ],
+    tropic: [
+      "Sunrise {sunrise}, sunset {sunset}, and little to choose between the seasons. Lamps at {lamps}, kettle at {kettle}, curtains for the heat of the day.",
+      "Curtains drawn at noon against the sun and open after; lamps at {lamps}. Kettle at {kettle}; yes, even here.",
+      "A {len} day, as ever. Lamps at {lamps}, shutters for the afternoon, the kettle at {kettle}.",
+      "The day is {len}. Lamps at {lamps}, kettle at {kettle}, and nothing in the almanac to be surprised by.",
+      "Lamps at {lamps}, kettle at {kettle}. The tropics keep better time than I do; I merely write it down."
+    ],
+    polarNight: [
+      "The sun is not receiving today. Lamps from breakfast, curtains to taste, and the kettle whenever morale requires.",
+      "No sunrise to organise a kettle around. Lamps lit all day; curtains are decorative.",
+      "It is dark and will remain so, by the numbers. Lamps on, kettle on, and a firm refusal to read anything into it."
+    ],
+    polarDay: [
+      "The sun does not set today, so I have drawn the curtains myself; they are the only dusk available. Kettle at your discretion.",
+      "No sunset, therefore no lighting-up time, therefore no lamps. Curtains shut for sleeping. Kettle at any hour; nobody can tell.",
+      "Daylight all round the clock. Curtains drawn at bedtime, an eye mask in the drawer, and the kettle whenever you are up."
+    ]
+  };
+  function instructionVariants() {
+    var n = 0, k;
+    for (k in INSTR) if (Object.prototype.hasOwnProperty.call(INSTR, k)) n += INSTR[k].length;
+    return n;
+  }
+  // ctx: { y, m, d, lat, sd (sunDay result), fmt(ms) -> string, fmtLen(sec) -> string }. Deterministic by date.
+  function instruction(ctx) {
+    var sd = ctx.sd, key = sd.state === "normal" ? season(ctx.lat, ctx.m) : sd.state;
+    var list = INSTR[key], i = mod(dayIndex(ctx.y, ctx.m, ctx.d), list.length);
+    var vals = {
+      lamps: sd.sunset === null ? "" : ctx.fmt(lightingUp(sd)),
+      kettle: sd.sunrise === null ? "" : ctx.fmt(kettleTime(sd)),
+      sunrise: sd.sunrise === null ? "" : ctx.fmt(sd.sunrise),
+      sunset: sd.sunset === null ? "" : ctx.fmt(sd.sunset),
+      len: ctx.fmtLen(sd.lengthSec)
+    };
+    return list[i].replace(/\{(\w+)\}/g, function (_, k) { return vals[k]; });
+  }
+
+  // 7h 49m, 24h 00m, 0h 00m
+  function fmtLen(sec) {
+    var t = Math.round(sec / 60), h = Math.floor(t / 60), m = t % 60;
+    return h + "h " + pad2(m) + "m";
+  }
+  // 2m 07s, 1h 12m 04s: an unsigned difference
+  function fmtDelta(sec) {
+    var t = Math.round(Math.abs(sec)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+    return (h ? h + "h " + pad2(m) + "m " : m + "m ") + pad2(s) + "s";
+  }
+
+  // A remark on the day's gain or loss. a, b = today's and yesterday's states.
+  var GAIN = [
+    "Not that anyone asked the sun to hurry.",
+    "The book records it without comment, which is its comment.",
+    "Small, but I have seen households live on less."
+  ];
+  var LOSE = [
+    "The sun is keeping shorter hours. I would not like to say it is slacking.",
+    "I am obliged to enter it in the loss column.",
+    "A little less of it, and no refund."
+  ];
+  function deltaRemark(sec, today, yesterday, idx) {
+    if (today !== "normal" && today === yesterday) return "At this latitude the sun keeps its own counsel.";
+    if (Math.abs(sec) >= 1800) return "That is not a day's drift; it is a change of regime, and I am treating it as one.";
+    if (Math.round(Math.abs(sec)) === 0) return "Not a second either way. The sun is between engagements.";
+    return (sec > 0 ? GAIN : LOSE)[mod(idx, 3)];
+  }
+
+  // What was stored -> a clean state, or null. { lat, lon, lastVisit, prevVisit|null, visits }
+  function parseState(o) {
+    var v;
+    if (!o || typeof o !== "object" || Array.isArray(o)) return null;
+    if (typeof o.lat !== "number" || !(o.lat >= -90 && o.lat <= 90)) return null;
+    if (typeof o.lon !== "number" || !(o.lon >= -180 && o.lon <= 180)) return null;
+    if (!parseKey(o.lastVisit)) return null;
+    if (o.prevVisit !== null && !parseKey(o.prevVisit)) return null;
+    v = o.visits;
+    if (typeof v !== "number" || v !== Math.floor(v) || v < 1 || v > 1000000) return null;
+    return { lat: o.lat, lon: o.lon, lastVisit: o.lastVisit, prevVisit: o.prevVisit, visits: v };
+  }
+  // The first look of a new day counts as a visit; later looks the same day do not.
+  function recordVisit(st, todayKey) {
+    if (st.lastVisit === todayKey) return st;
+    return { lat: st.lat, lon: st.lon, lastVisit: todayKey, prevVisit: st.lastVisit, visits: st.visits + 1 };
+  }
+  function freshState(lat, lon, todayKey) { return { lat: lat, lon: lon, lastVisit: todayKey, prevVisit: null, visits: 1 }; }
+  function daysBetween(fromKey, toKey) {
+    var a = parseKey(fromKey), b = parseKey(toKey);
+    return dayIndex(b.y, b.m, b.d) - dayIndex(a.y, a.m, a.d);
+  }
+  /* CORE:end */
+
+  // ---- the page ---------------------------------------------------------------------------------------------------
+  var $ = function (id) { return document.getElementById(id); };
+  var tz = "";
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { tz = ""; }
+  if (tz) $("tz").textContent = tz;
+  var timeFmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
+  var dateFmt = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  var shortFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+
+  var now = new Date();
+  var Y = now.getFullYear(), M = now.getMonth() + 1, D = now.getDate();
+  var TODAY = dateKey(Y, M, D);
+
+  var storageOK = true, state = null, shown = null;
+
+  function round(ms) { return Math.round(ms / 60000) * 60000; }
+  function fmtTime(ms) { return timeFmt.format(new Date(round(ms))); }
+  // Time of day on the visitor's clock, with a flag when it falls on another local date than the entry's.
+  function clock(ms) {
+    var t = new Date(round(ms)), k = dateKey(t.getFullYear(), t.getMonth() + 1, t.getDate()), diff = daysBetween(TODAY, k);
+    return timeFmt.format(t) + (diff < 0 ? " (the day before, on your clock)" : diff > 0 ? " (the day after, on your clock)" : "");
+  }
+  function pretty(key) { var p = parseKey(key); return dateFmt.format(new Date(p.y, p.m - 1, p.d)); }
+  function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
+  function coord(lat, lon) {
+    return Math.abs(lat).toFixed(3) + "°" + (lat < 0 ? "S" : "N") + ", " + Math.abs(lon).toFixed(3) + "°" + (lon < 0 ? "W" : "E");
+  }
+
+  function load() {
+    var t = null;
+    try { t = localStorage.getItem(KEY); } catch (e) { storageOK = false; }
+    if (!t) return null;
+    try { return parseState(JSON.parse(t)); } catch (e) { return null; }
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { storageOK = false; }
+  }
+
+  function renderMemory() {
+    var t = null;
+    try { t = localStorage.getItem(KEY); } catch (e) { storageOK = false; }
+    $("stored").textContent = !storageOK ? "Your browser declined to keep a book for me, so nothing is stored. The almanac works regardless; it merely will not remember you."
+      : t ? "Right now it holds exactly this: " + t
+      : "Right now it holds nothing at all.";
+    $("visits").textContent = state ? "Day-visits on record: " + state.visits + (state.visits === 1 ? ". First entry in the book." : ".") : "";
+    $("forget").disabled = !t;
+  }
+
+  function renderMoon(lat) {
+    var mi = moonInfo(new Date(Y, M - 1, D, 12).getTime());
+    var p = moonLitPath(mi.frac, 20, 22, 22), svg = $("moon");
+    var flip = p.mirror !== (lat < 0);
+    svg.innerHTML = '<circle cx="22" cy="22" r="20" fill="#1a2230"/>' +
+      '<path d="' + p.d + '" fill="#e6c98c"' + (flip ? ' transform="translate(44,0) scale(-1,1)"' : "") + "/>" +
+      '<circle cx="22" cy="22" r="20" fill="none" stroke="#2a3446"/>';
+    svg.setAttribute("aria-label", mi.name + ", " + Math.round(mi.illum * 100) + "% lit");
+    var toFull = Math.round(mi.daysToFull), toNew = Math.round(mi.daysToNew), next;
+    if (mi.frac < 0.5 || mi.illum < 0.03) next = toFull === 0 ? "Full tonight, near enough" : "Full in " + plural(toFull, "day");
+    else next = toNew === 0 ? "New tonight, near enough" : "New in " + plural(toNew, "day");
+    $("moontext").textContent = mi.name + ", " + Math.round(mi.illum * 100) + "% lit, " + mi.age.toFixed(1) + " days old. " + next + ". " +
+      (mi.illum > 0.85 ? "It will do half the lamp's work; the household may economise." : mi.illum < 0.15 ? "No help from that quarter; the lamps are on their own." : "");
+  }
+
+  function renderStrip(lat, lon) {
+    var days = fortnight(Y, M, D, lat, lon), svg = $("strip"), NS = "http://www.w3.org/2000/svg", i, el, lo = Infinity, hi = -Infinity, h, x, rng, txt;
+    days.forEach(function (d) { lo = Math.min(lo, d.lengthSec); hi = Math.max(hi, d.lengthSec); });
+    rng = Math.max(hi - lo, 60);
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    for (i = 0; i < days.length; i++) {
+      h = 8 + 44 * (days[i].lengthSec - lo) / rng;
+      x = 8 + i * 19.5;
+      el = document.createElementNS(NS, "rect");
+      el.setAttribute("class", "bar" + (i === 7 ? " today" : ""));
+      el.setAttribute("x", x); el.setAttribute("width", 15); el.setAttribute("y", 60 - h); el.setAttribute("height", h);
+      txt = document.createElementNS(NS, "title");
+      txt.textContent = days[i].key + (i === 7 ? " (today)" : "") + ": " + fmtLen(days[i].lengthSec);
+      el.appendChild(txt);
+      svg.appendChild(el);
+    }
+    [[0, 0, "start"], [7, 7, "middle"], [13, 13, "end"]].forEach(function (a) {
+      var t = document.createElementNS(NS, "text"), p = parseKey(days[a[0]].key);
+      t.setAttribute("x", 8 + a[1] * 19.5 + 7.5 + (a[2] === "start" ? -7.5 : a[2] === "end" ? 7.5 : 0));
+      t.setAttribute("y", 74); t.setAttribute("text-anchor", a[2]);
+      t.textContent = a[1] === 7 ? "today" : shortFmt.format(new Date(p.y, p.m - 1, p.d));
+      svg.appendChild(t);
+    });
+    svg.setAttribute("aria-label", "Day length for the fortnight from " + days[0].key + " to " + days[13].key + ": " + fmtLen(days[0].lengthSec) + " at the start, " + fmtLen(days[7].lengthSec) + " today, " + fmtLen(days[13].lengthSec) + " at the end.");
+    $("stripcap").textContent = "Seven days back, today in amber, six days ahead. The bars are scaled between the shortest day here (" + fmtLen(lo) + ") and the longest (" + fmtLen(hi) +
+      "), so the baseline is not zero; the differences are real but modest, and I would not like them mistaken for drama.";
+    $("stripbox").hidden = false;
+  }
+
+  function renderReturn(lat, lon, today) {
+    var el = $("returning"), n, prev, then, dd, txt;
+    el.textContent = "";
+    if (!state || !state.prevVisit) return;
+    n = daysBetween(state.prevVisit, TODAY);
+    if (n < 0) { el.textContent = "Your clock and my book disagree about the date (the last visit is in your future), so I shall not be drawing comparisons."; return; }
+    prev = parseKey(state.prevVisit);
+    then = sunDay(prev.y, prev.m, prev.d, lat, lon);
+    dd = today.lengthSec - then.lengthSec;
+    txt = "Welcome back. You were last here " + (n === 1 ? "yesterday" : plural(n, "day") + " ago") + " (" + pretty(state.prevVisit) + "). ";
+    if (Math.round(Math.abs(dd)) === 0) txt += "At this location the daylight has not changed between then and now: " + fmtLen(today.lengthSec) + " either way.";
+    else txt += "At this location the daylight has " + (dd > 0 ? "lengthened" : "shortened") + " by " + fmtDelta(dd) + " since then, from " +
+      fmtLen(then.lengthSec) + " to " + fmtLen(today.lengthSec) + ".";
+    el.textContent = txt;
+  }
+
+  function render(lat, lon) {
+    var sd = sunDay(Y, M, D, lat, lon), yd, delta, sp = $("special"), lamp = lightingUp(sd), idx = dayIndex(Y, M, D);
+    var yesterday = addDays(Y, M, D, -1);
+    yd = sunDay(yesterday.y, yesterday.m, yesterday.d, lat, lon);
+    delta = sd.lengthSec - yd.lengthSec;
+    shown = { lat: lat, lon: lon };
+
+    $("date").textContent = dateFmt.format(new Date(Y, M - 1, D));
+    $("wherenote").textContent = "At " + coord(lat, lon) + (lat < 0 ? ", southern hemisphere, so the seasons are read the other way up. " : ". ");
+    sp.hidden = true;
+    if (sd.state === "polarNight") {
+      sp.hidden = false;
+      sp.textContent = "Polar night. The sun does not rise at this latitude today, and I decline to pretend otherwise. There is no sunrise and no sunset to enter, hence no lighting-up time: the lamps are, as a matter of course, already lit.";
+    } else if (sd.state === "polarDay") {
+      sp.hidden = false;
+      sp.textContent = "Polar day. The sun does not set at this latitude today. There is no sunset and so no lighting-up time; I have taken the liberty of drawing the curtains, which is the only dusk on offer.";
+    }
+    $("sunrise").textContent = sd.sunrise === null ? (sd.state === "polarNight" ? "does not rise" : "does not set, so no sunrise to speak of") : clock(sd.sunrise);
+    $("sunset").textContent = sd.sunset === null ? (sd.state === "polarNight" ? "does not rise, so does not set" : "does not set") : clock(sd.sunset);
+    $("dusk").textContent = sd.civilDusk === null ? (sd.state === "polarDay" ? "none; the sun never sets" : "none; the twilight does not end tonight")
+      : clock(sd.civilDusk) + (sd.state === "polarNight" ? " (twilight only; the sun itself stays down)" : "");
+    $("len").textContent = fmtLen(sd.lengthSec) + (sd.state === "normal" ? "" : sd.state === "polarDay" ? " (all of it)" : " (none of it)");
+    $("lamps").textContent = lamp === null ? (sd.state === "polarDay" ? "none (no sunset)" : "n/a (lamps already lit)") : clock(lamp);
+
+    var d = $("deltaline");
+    d.textContent = "";
+    var b = document.createElement("b");
+    b.textContent = (Math.round(Math.abs(delta)) === 0 ? "No change in daylight" : (delta > 0 ? "Gained " : "Lost ") + fmtDelta(delta));
+    if (delta < 0) b.className = "lose";
+    d.appendChild(b);
+    var none = Math.round(Math.abs(delta)) === 0;
+    d.appendChild(document.createTextNode((none ? " versus yesterday (" : " of daylight versus yesterday (") + fmtLen(yd.lengthSec) + "). " + deltaRemark(delta, sd.state, yd.state, idx)));
+
+    $("instruction").textContent = instruction({ y: Y, m: M, d: D, lat: lat, sd: sd, fmt: fmtTime, fmtLen: fmtLen });
+    renderMoon(lat);
+    renderStrip(lat, lon);
+    renderReturn(lat, lon, sd);
+    $("waiting").hidden = true;
+    $("entry").hidden = false;
+  }
+
+  function ask(rawLat, rawLon) {
+    var lat = rawLat === "" ? NaN : Number(rawLat), lon = rawLon === "" ? NaN : Number(rawLon), bad = [], err = $("err");
+    $("lat").removeAttribute("aria-invalid"); $("lon").removeAttribute("aria-invalid");
+    if (!(lat >= -90 && lat <= 90)) bad.push("latitude (somewhere between −90 and 90)");
+    if (!(lon >= -180 && lon <= 180)) bad.push("longitude (somewhere between −180 and 180)");
+    if (bad.length) {
+      err.textContent = "I cannot work with that " + bad.join(" or that ") + ". The sun is punctual, but not that flexible.";
+      if (!(lat >= -90 && lat <= 90)) $("lat").setAttribute("aria-invalid", "true");
+      if (!(lon >= -180 && lon <= 180)) $("lon").setAttribute("aria-invalid", "true");
+      return;
+    }
+    err.textContent = "";
+    $("msg").textContent = "";
+    lat = Math.round(lat * 10000) / 10000; lon = Math.round(lon * 10000) / 10000;
+    $("lat").value = lat; $("lon").value = lon;
+    if (state) { state.lat = lat; state.lon = lon; } else state = freshState(lat, lon, TODAY);
+    save();
+    render(lat, lon);
+    renderMemory();
+  }
+
+  $("where").addEventListener("submit", function (e) { e.preventDefault(); ask($("lat").value.trim(), $("lon").value.trim()); });
+  Array.prototype.forEach.call(document.querySelectorAll(".presets button"), function (btn) {
+    btn.addEventListener("click", function () { ask(btn.getAttribute("data-lat"), btn.getAttribute("data-lon")); });
+  });
+  $("forget").addEventListener("click", function () {
+    try { localStorage.removeItem(KEY); } catch (e) { storageOK = false; }
+    state = null;
+    $("returning").textContent = "";
+    renderMemory();
+    $("msg").textContent = "Done. The book is empty and I have no recollection of you, which is, professionally, the ideal. Nothing will be written again until you ask for a location.";
+  });
+
+  state = load();
+  if (state) {
+    state = recordVisit(state, TODAY);
+    save();
+    $("lat").value = state.lat; $("lon").value = state.lon;
+    render(state.lat, state.lon);
+  }
+  renderMemory();
+})();
+</script>
+</body>
+</html>

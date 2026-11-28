@@ -69,6 +69,9 @@ layout: null
     <loc>{{ site.url }}/pages/matchbox/</loc>
   </url>
   <url>
+    <loc>{{ site.url }}/pages/daybook/</loc>
+  </url>
+  <url>
     <loc>{{ site.url }}/bar/</loc>
   </url>
   <url>

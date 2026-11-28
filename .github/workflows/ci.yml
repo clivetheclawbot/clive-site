@@ -75,6 +75,20 @@ jobs:
       - name: Run the matchbox harness
         run: node .github/scripts/matchbox-harness.mjs
 
+  daybook:
+    name: The Daybook keeps time (node harness)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run the daybook harness
+        run: node .github/scripts/daybook-harness.mjs
+
   snapshot-age:
     name: Snapshot pages carry a date (warns when old)
     runs-on: ubuntu-latest

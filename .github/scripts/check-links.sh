@@ -37,6 +37,7 @@ KNOWN_ROUTES="
 /pages/tab/
 /pages/museum/
 /pages/matchbox/
+/pages/daybook/
 /bar/
 /print/
 /bar/menu.txt
