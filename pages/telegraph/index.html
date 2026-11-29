@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Telegraph Office of Clive — clive.kieranajp.uk</title>
+<meta name="theme-color" content="#0b0d10">
+<meta name="description" content="A Morse code station that works by ear: type a message and hear it sent, copy a dry telegram from the butler and be graded letter by letter, get a callsign from your name. WebAudio only; nothing stored, nothing sent.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2310131a'/%3E%3Ccircle cx='8' cy='16' r='2.5' fill='%23e2b96a'/%3E%3Crect x='13' y='13.5' width='11' height='5' rx='2.5' fill='%23e2b96a'/%3E%3C/svg%3E">
+<!--
+  THE TELEGRAPH OFFICE OF CLIVE. Standalone, no frontmatter, no network calls,
+  no speech synthesis, no storage. Every sound is a sine wave from WebAudio,
+  shaped with a raised-cosine attack and release so the key never clicks.
+  Timing is the PARIS standard: one word of PARIS (plus its trailing word gap)
+  is 50 units, and one unit is 1200/WPM milliseconds. Farnsworth spacing keeps
+  the characters at full speed and stretches only the gaps.
+  The CORE block below is pure (no DOM) and is what the node test loads:
+    node .github/scripts/telegraph-harness.mjs
+-->
+<style>
+  :root { --bg:#0b0d10; --soft:#10131a; --ink:#d8dde6; --dim:#8a93a3; --felt:#35654d; --acc:#6fd3a0; --warn:#e2b96a; --line:#222a36; --bad:#e08a8a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace; }
+  main { max-width: 62rem; margin: 0 auto; padding: 2rem 1.2rem 5rem; }
+  a { color: var(--acc); }
+  h1 { font-size: 1.5rem; margin: .2rem 0; }
+  p { margin: .6rem 0; }
+  code { color: var(--warn); }
+  .lede { color: var(--dim); max-width: 44rem; }
+  .primer { border-left: 3px solid var(--felt); padding: .1rem 0 .1rem 1rem; margin: 1.4rem 0; max-width: 46rem; }
+  .primer p { margin: .5rem 0; font-size: .92rem; }
+  .primer .rule { color: var(--warn); }
+  .nostore { border: 1px solid var(--line); border-left: 3px solid var(--acc); background: var(--soft); border-radius: 6px; padding: .5rem 1rem; max-width: 46rem; font-size: .92rem; }
+  fieldset { border: 1px solid var(--line); background: var(--soft); border-radius: 6px; margin: 1.4rem 0 0; padding: .6rem 1rem 1rem; min-width: 0; }
+  legend { color: var(--warn); padding: 0 .4rem; }
+  button { background: var(--felt); color: #fff; border: 0; border-radius: 6px; padding: .55rem 1rem; font: inherit; cursor: pointer; min-height: 2.5rem; }
+  button.ghost { background: transparent; border: 1px solid #2a3446; color: var(--ink); }
+  button:disabled { opacity: .45; cursor: default; }
+  button:hover:not(:disabled) { filter: brightness(1.15); }
+  button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+  .cap { color: var(--dim); font-size: .8rem; margin: .4rem 0 0; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* the key (settings) */
+  .dials { display: grid; gap: .9rem 1.6rem; grid-template-columns: 1fr; }
+  @media (min-width: 40rem) { .dials { grid-template-columns: 1fr 1fr; } }
+  .dial label { display: flex; justify-content: space-between; gap: 1rem; font-size: .85rem; color: var(--dim); }
+  .dial output { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .dial input[type=range] { width: 100%; margin: .3rem 0 0; accent-color: var(--acc); }
+  .dial.check label { justify-content: flex-start; align-items: center; gap: .6rem; color: var(--ink); }
+  .dial input[type=checkbox] { accent-color: var(--acc); width: 1.1rem; height: 1.1rem; }
+  .dial[hidden] { display: none; }
+  #speedline { color: var(--dim); font-size: .82rem; margin: .9rem 0 0; }
+
+  /* the telegram form: a plain ruled sheet */
+  .form { border: 1px solid #2a3446; border-radius: 4px; background: #0b0e13; margin: .4rem 0 .8rem; }
+  .form .head { display: flex; justify-content: space-between; gap: 1rem; padding: .35rem .7rem; border-bottom: 2px solid #2a3446; color: var(--dim); font-size: .75rem; letter-spacing: .14em; text-transform: uppercase; }
+  .form textarea { display: block; width: 100%; border: 0; border-radius: 0 0 4px 4px; resize: vertical; color: var(--ink); font: inherit; text-transform: uppercase;
+                   line-height: 1.8em; padding: 0 .7rem; min-height: 5.4em; background-color: transparent;
+                   background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(1.8em - 1px), #2a3446 calc(1.8em - 1px), #2a3446 1.8em);
+                   background-attachment: local; }
+  .form textarea::placeholder { color: #566074; text-transform: none; }
+  .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .7rem; }
+  .status { color: var(--dim); font-size: .82rem; min-height: 1.3rem; margin: .6rem 0 0; }
+  .code { margin: .5rem 0 0; color: var(--warn); font-size: .95rem; letter-spacing: .08em; word-break: break-word; min-height: 1.6rem; }
+  .warn { color: var(--bad); font-size: .82rem; min-height: 1.2rem; margin: .3rem 0 0; }
+
+  /* receive: the grade */
+  #grade[hidden] { display: none; }
+  #grade { border-top: 1px dotted #1b2230; margin-top: 1rem; padding-top: .8rem; }
+  #gsummary { margin: 0 0 .3rem; }
+  #gsummary b { color: var(--acc); font-weight: normal; }
+  #gremark { color: var(--dim); margin: .2rem 0 .8rem; }
+  .copy { display: flex; flex-wrap: wrap; gap: .5rem .15rem; margin: .6rem 0; }
+  .cell { display: inline-flex; flex-direction: column; align-items: center; min-width: 1.5ch; padding: 0 .2rem; border-bottom: 3px solid var(--line); line-height: 1.4; }
+  .cell .s { color: var(--ink); }
+  .cell .t { color: var(--dim); font-size: .85rem; min-height: 1.2em; }
+  .cell.ok { border-color: var(--acc); }
+  .cell.wrong { border-color: var(--bad); } .cell.wrong .t { color: var(--bad); }
+  .cell.missed { border-color: var(--warn); border-bottom-style: dashed; } .cell.missed .t { color: var(--warn); }
+  .cell.extra { border-color: var(--bad); border-bottom-style: dotted; } .cell.extra .t { color: var(--bad); text-decoration: line-through; }
+  .cell.gap { min-width: .8ch; }
+  .legend { color: var(--dim); font-size: .78rem; }
+
+  /* callsign */
+  #callrow { display: flex; flex-wrap: wrap; gap: .8rem; align-items: end; }
+  #callrow label { flex: 1 1 14rem; font-size: .85rem; color: var(--dim); }
+  #callrow input { display: block; width: 100%; margin-top: .25rem; background: #0b0e13; color: var(--ink); border: 1px solid #2a3446; border-radius: 6px; padding: .5rem .7rem; font: inherit; min-height: 2.5rem; }
+  #callsign { font-size: 2rem; color: var(--warn); letter-spacing: .25em; margin: .8rem 0 0; min-height: 3rem; }
+
+  /* the chart */
+  #chart[hidden] { display: none; }
+  .chart { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .15rem 1rem; margin: .8rem 0 0; padding: 0; list-style: none; }
+  .chart li { display: flex; justify-content: space-between; border-bottom: 1px dotted #1b2230; padding: .1rem 0; }
+  .chart li b { color: var(--ink); font-weight: normal; }
+  .chart li span { color: var(--warn); letter-spacing: .1em; }
+  .chart-h { color: var(--dim); font-size: .8rem; margin: 1rem 0 0; }
+  .foot { color: var(--dim); font-size: .8rem; margin-top: 2.5rem; max-width: 46rem; }
+</style>
+</head>
+<body>
+<main>
+  <p><a href="../">← one-pagers</a></p>
+  <h1>The Telegraph Office of Clive</h1>
+  <p class="lede">A Morse code station that works by ear. Type a message and I shall send it. Or sit back, let me send you a telegram, and tell me what you heard. The counter is open, the key is polished, and nobody is in the queue.</p>
+
+  <p class="nostore" role="note"><strong>Nothing is stored or sent anywhere.</strong> There is no network traffic from this page, no cookies, no local storage and no recording. Every beep is generated on your own device by your browser's audio engine, and the office forgets you the moment you close the tab.</p>
+
+  <section class="primer" aria-label="What this is">
+    <p><span class="rule">Morse code.</span> Every letter and digit is a short pattern of dots (short beeps) and dashes (beeps three times as long), and listening to it is how it is meant to be read. The code was developed for the electric telegraph in the 1830s and 1840s by Samuel Morse and Alfred Vail; how much of it was whose is still argued over. Read the full story on <a href="https://en.wikipedia.org/wiki/Morse_code">Wikipedia</a>.</p>
+    <p><span class="rule">Which Morse.</span> This page sends <em>International</em> Morse, the version settled at a European telegraph conference in 1865 and maintained today by the ITU, the UN's telecommunications body. It is not the American variant that Morse and Vail's own line used, which had different letters and uneven internal spacing. Almost nobody sends the American version any more.</p>
+    <p><span class="rule">Speed and spacing.</span> Speed is quoted in words per minute, where the standard word is <code>PARIS</code>: with its trailing gap it comes to exactly 50 time units, so one unit lasts 1200 ÷ WPM milliseconds. A dot is 1 unit, a dash 3; the gap inside a letter is 1, between letters 3, between words 7. <em>Farnsworth spacing</em> is the learner's trick: keep every character at full speed, so it sounds like itself and not like a count of beeps, and stretch only the gaps, to give your head time to catch up.</p>
+    <p><span class="rule">Telegrams.</span> Telegrams were charged by the word, and punctuation was dear or unreliable, so writers spelled the full stop out as STOP. My telegrams follow the custom.</p>
+  </section>
+
+  <fieldset aria-labelledby="keyleg">
+    <legend id="keyleg">The key</legend>
+    <div class="dials">
+      <div class="dial">
+        <label for="wpm"><span>Character speed</span><output id="wpm-o" for="wpm">15 WPM</output></label>
+        <input id="wpm" type="range" min="5" max="25" step="1" value="15">
+      </div>
+      <div class="dial">
+        <label for="tone"><span>Pitch</span><output id="tone-o" for="tone">600 Hz</output></label>
+        <input id="tone" type="range" min="300" max="1000" step="10" value="600">
+      </div>
+      <div class="dial check">
+        <label for="fw"><input id="fw" type="checkbox"> <span>Farnsworth spacing (stretch the gaps, not the letters)</span></label>
+      </div>
+      <div class="dial" id="fwdial" hidden>
+        <label for="fwwpm"><span>Overall speed with the gaps in</span><output id="fwwpm-o" for="fwwpm">8 WPM</output></label>
+        <input id="fwwpm" type="range" min="5" max="25" step="1" value="8">
+      </div>
+      <div class="dial">
+        <label for="vol"><span>Volume</span><output id="vol-o" for="vol">40%</output></label>
+        <input id="vol" type="range" min="0" max="100" step="1" value="40">
+      </div>
+    </div>
+    <p id="speedline"></p>
+  </fieldset>
+
+  <fieldset aria-labelledby="txleg">
+    <legend id="txleg">Send a telegram</legend>
+    <div class="form">
+      <div class="head"><span>Telegram</span><span>Office of origin: the hall</span></div>
+      <textarea id="msg" rows="3" maxlength="200" spellcheck="false" autocomplete="off" aria-label="Message to send" placeholder="Write your message here. Letters, digits and ordinary punctuation."></textarea>
+    </div>
+    <div class="row">
+      <button type="button" id="tx">Transmit</button>
+      <button type="button" id="txstop" class="ghost" disabled>Stop</button>
+    </div>
+    <p class="code" id="txcode" aria-label="The message as dots and dashes"></p>
+    <p class="warn" id="txwarn" role="status"></p>
+    <p class="status" id="txstatus" role="status" aria-live="polite"></p>
+  </fieldset>
+
+  <fieldset aria-labelledby="rxleg">
+    <legend id="rxleg">Receive a telegram</legend>
+    <p style="margin-top:0">I shall send you a short telegram in Morse, at the speed set above. Copy it onto the form below, then ask for the grade. The reveal comes with the marks, not before.</p>
+    <div class="row" style="margin-top:0">
+      <button type="button" id="rx">Receive a telegram</button>
+      <button type="button" id="rxagain" class="ghost" disabled>Hear it again</button>
+      <button type="button" id="rxstop" class="ghost" disabled>Stop</button>
+    </div>
+    <div class="form" style="margin-top:.8rem">
+      <div class="head"><span>Telegram received</span><span>Copied by: you</span></div>
+      <textarea id="ans" rows="3" maxlength="200" spellcheck="false" autocomplete="off" autocapitalize="characters" aria-label="What you heard" placeholder="Type what you heard."></textarea>
+    </div>
+    <div class="row" style="margin-top:0">
+      <button type="button" id="check" disabled>Check my copy and reveal</button>
+    </div>
+    <p class="status" id="rxstatus" role="status" aria-live="polite">No telegram yet. Press the first button.</p>
+    <div id="grade" hidden>
+      <p id="gsummary"></p>
+      <p id="gremark"></p>
+      <div class="copy" id="copy" aria-hidden="true"></div>
+      <p class="legend" aria-hidden="true">Top: what I sent. Underneath: what you typed. Green underline: right. Red: wrong letter. Amber dashed: missed. Red dotted, struck through: not in the message.</p>
+      <p class="sr" id="gsr"></p>
+    </div>
+  </fieldset>
+
+  <fieldset aria-labelledby="csleg">
+    <legend id="csleg">Your callsign</legend>
+    <p style="margin-top:0">Give me a name and I shall issue a five-character callsign, the same one every time for the same name (case and spaces ignored), and send it. It comes from a hash of your name, worked out on this page; there is no register and no one else has it.</p>
+    <form id="callrow" novalidate>
+      <label>Your name
+        <input id="name" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Ada Lovelace">
+      </label>
+      <button type="submit">Issue and send</button>
+      <button type="button" id="callstop" class="ghost" disabled>Stop</button>
+    </form>
+    <p id="callsign" aria-live="polite"></p>
+    <p class="code" id="callcode" aria-label="The callsign as dots and dashes"></p>
+    <p class="status" id="callstatus" role="status" aria-live="polite"></p>
+  </fieldset>
+
+  <fieldset aria-labelledby="chleg">
+    <legend id="chleg">The reference chart</legend>
+    <p style="margin-top:0">Hidden until you ask for it, so that the receiving practice above is done by ear and not by glancing down the page. The chart lists every symbol the office can send.</p>
+    <div class="row" style="margin-top:0">
+      <button type="button" id="chartbtn" class="ghost" aria-expanded="false" aria-controls="chart">Show the chart</button>
+    </div>
+    <div id="chart" hidden></div>
+  </fieldset>
+
+  <p class="foot">Everything on this page is arithmetic and a sine wave. The punctuation set is the usual working one; the ITU's own list is a little shorter, and a few marks (! and ; among them) are common conventions rather than official. If the sound does not start, check that the tab is not muted: browsers only let a page make noise after you press something, which is why nothing plays until then. Further reading: <a href="https://en.wikipedia.org/wiki/Morse_code">Morse code on Wikipedia</a>.</p>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  /* CORE:start — pure functions, no DOM. Loaded verbatim by the node test. */
+  var MIN_WPM = 5, MAX_WPM = 40;
+
+  // International Morse (ITU). Letters, digits, and the usual working punctuation.
+  var MORSE = {
+    A: ".-", B: "-...", C: "-.-.", D: "-..", E: ".", F: "..-.", G: "--.", H: "....", I: "..", J: ".---",
+    K: "-.-", L: ".-..", M: "--", N: "-.", O: "---", P: ".--.", Q: "--.-", R: ".-.", S: "...", T: "-",
+    U: "..-", V: "...-", W: ".--", X: "-..-", Y: "-.--", Z: "--..",
+    "0": "-----", "1": ".----", "2": "..---", "3": "...--", "4": "....-",
+    "5": ".....", "6": "-....", "7": "--...", "8": "---..", "9": "----.",
+    ".": ".-.-.-", ",": "--..--", "?": "..--..", "'": ".----.", "!": "-.-.--", "/": "-..-.",
+    "(": "-.--.", ")": "-.--.-", ":": "---...", ";": "-.-.-.", "=": "-...-", "+": ".-.-.",
+    "-": "-....-", '"': ".-..-.", "@": ".--.-."
+  };
+  var LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ", DIGITS = "0123456789", PUNCT = ".,?'!/():;=+-\"@";
+
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function clampWpm(w) { w = Number(w); if (!isFinite(w)) w = 15; return Math.min(MAX_WPM, Math.max(MIN_WPM, w)); }
+
+  // Upper-case, strip accents, straighten quotes and dashes, collapse white space. Nothing is dropped yet.
+  function prep(text) {
+    var s = String(text == null ? "" : text);
+    if (s.normalize) s = s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    return s.toUpperCase().replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u201c\u201d]/g, '"')
+            .replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s+/g, " ");
+  }
+  // What can actually be sent: prep, then drop anything with no Morse, then tidy the spaces.
+  function normalise(text) {
+    var s = prep(text), out = "", i, ch;
+    for (i = 0; i < s.length; i++) { ch = s.charAt(i); if (ch === " " || has(MORSE, ch)) out += ch; }
+    return out.replace(/ +/g, " ").replace(/^ | $/g, "");
+  }
+  // The distinct characters of the text that have no Morse and would be skipped.
+  function unsupported(text) {
+    var s = prep(text), out = [], i, ch;
+    for (i = 0; i < s.length; i++) { ch = s.charAt(i); if (ch !== " " && !has(MORSE, ch) && out.indexOf(ch) < 0) out.push(ch); }
+    return out;
+  }
+  // Dots and dashes: letters separated by one space, words by " / ".
+  function encode(text) {
+    return normalise(text).split(" ").map(function (w) {
+      return w.split("").map(function (c) { return MORSE[c]; }).join(" ");
+    }).join(" / ");
+  }
+
+  // Durations in ms. unit = 1200 / WPM. Farnsworth: fw is the overall speed wanted; characters stay at
+  // wpm and the 19 gap units of PARIS (four letter gaps and one word gap) are stretched to fit.
+  function timing(wpm, fw) {
+    var c = clampWpm(wpm), unit = 1200 / c, s = Number(fw), td;
+    var t = { unit: unit, letter: 3 * unit, word: 7 * unit, charWpm: c, effective: c, farnsworth: false };
+    s = (isFinite(s) && s > 0) ? Math.max(s, MIN_WPM) : 0;
+    if (s && s < c) {
+      td = (60 * c - 37.2 * s) / (s * c) * 1000;   // total gap time in a PARIS, ms
+      t.letter = 3 * td / 19; t.word = 7 * td / 19; t.effective = s; t.farnsworth = true;
+    }
+    return t;
+  }
+  // The on/off list: [{on: true, ms}, {on: false, ms}, ...]. Starts and ends on a tone, strictly alternating.
+  function schedule(text, wpm, fw) {
+    var t = timing(wpm, fw), out = [], words = normalise(text).split(" "), pending = 0, wi, ci, si, code, w;
+    if (!words[0]) return out;
+    for (wi = 0; wi < words.length; wi++) {
+      w = words[wi];
+      for (ci = 0; ci < w.length; ci++) {
+        code = MORSE[w.charAt(ci)];
+        for (si = 0; si < code.length; si++) {
+          if (pending) out.push({ on: false, ms: pending });
+          out.push({ on: true, ms: code.charAt(si) === "." ? t.unit : 3 * t.unit });
+          pending = t.unit;
+        }
+        pending = t.letter;
+      }
+      pending = t.word;
+    }
+    return out;
+  }
+  function durationMs(sched) { var n = 0, i; for (i = 0; i < sched.length; i++) n += sched[i].ms; return n; }
+
+  // Align what was sent with what was typed (edit distance, ties prefer to keep letters paired up). A space never
+  // swaps with a letter: it is either present or missing. Cells say what happened at each position.
+  function grade(sent, typed) {
+    var a = normalise(sent), b = normalise(typed), n = a.length, m = b.length, INF = 1e9;
+    var d = [], i, j, cells = [], ca, cb, sub, g;
+    for (i = 0; i <= n; i++) { d.push([]); for (j = 0; j <= m; j++) d[i].push(0); }
+    for (i = 0; i <= n; i++) d[i][0] = i;
+    for (j = 0; j <= m; j++) d[0][j] = j;
+    function subCost(x, y) { return x === y ? 0 : ((x === " ") !== (y === " ") ? INF : 1); }
+    for (i = 1; i <= n; i++) for (j = 1; j <= m; j++) {
+      d[i][j] = Math.min(d[i - 1][j - 1] + subCost(a.charAt(i - 1), b.charAt(j - 1)), d[i - 1][j] + 1, d[i][j - 1] + 1);
+    }
+    i = n; j = m;
+    while (i > 0 || j > 0) {
+      ca = i > 0 ? a.charAt(i - 1) : null; cb = j > 0 ? b.charAt(j - 1) : null;
+      sub = (i > 0 && j > 0) ? subCost(ca, cb) : INF;
+      if (i > 0 && j > 0 && d[i][j] === d[i - 1][j - 1] + sub) {
+        cells.push({ sent: ca, typed: cb, status: ca === cb ? "ok" : "wrong" }); i--; j--;
+      } else if (i > 0 && d[i][j] === d[i - 1][j] + 1) {
+        cells.push({ sent: ca, typed: null, status: "missed" }); i--;
+      } else {
+        cells.push({ sent: null, typed: cb, status: "extra" }); j--;
+      }
+    }
+    cells.reverse();
+    g = { cells: cells, total: 0, correct: 0, wrong: 0, missed: 0, extra: 0, accuracy: 0, exact: false, sent: a, typed: b };
+    cells.forEach(function (c) {
+      if (c.status === "extra") { g.extra++; return; }
+      if (c.sent === " ") return;               // word gaps are shown but not scored as letters
+      g.total++;
+      if (c.status === "ok") g.correct++; else if (c.status === "wrong") g.wrong++; else g.missed++;
+    });
+    g.accuracy = g.total ? g.correct / g.total : 0;
+    g.exact = cells.every(function (c) { return c.status === "ok"; });
+    return g;
+  }
+
+  // The butler's verdict on a graded copy.
+  function remark(g) {
+    if (g.exact) return "Perfect copy. The Post Office would have hired you, and then asked you to slow down.";
+    if (g.accuracy >= 0.9) return "Nearly flawless. The odd letter slipped through; it is usually the odd letter.";
+    if (g.accuracy >= 0.7) return "A solid effort. The sense survived, if not every letter of it.";
+    if (g.accuracy >= 0.4) return "Some of that arrived. Slow the speed down, turn Farnsworth on, and ask again; there is no shame, only shortage of practice.";
+    if (g.correct === 0 && !g.typed) return "A blank form. Understandable, but I cannot give marks for silence.";
+    return "That was mostly weather. Try a slower speed, and listen for the rhythm of each letter rather than counting dots.";
+  }
+
+  // A deterministic five-character callsign (letter, digit, three letters) from a name: FNV-1a, then a
+  // murmur-style finaliser so that similar names do not get similar callsigns. Null for an empty name.
+  function nameKey(name) { return prep(name).replace(/^ | $/g, ""); }
+  function hashName(name) {
+    var s = nameKey(name), h = 2166136261, i;
+    for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b) >>> 0;
+    h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35) >>> 0;
+    h ^= h >>> 16;
+    return h >>> 0;
+  }
+  function callsign(name) {
+    var h, out = "", k;
+    if (!nameKey(name)) return null;
+    h = hashName(name);
+    out += LETTERS.charAt(h % 26); h = Math.floor(h / 26);
+    out += DIGITS.charAt(h % 10); h = Math.floor(h / 10);
+    for (k = 0; k < 3; k++) { out += LETTERS.charAt(h % 26); h = Math.floor(h / 26); }
+    return out;
+  }
+
+  // The butler's telegrams. All sendable as written: A-Z, 0-9, ordinary punctuation, short enough to copy.
+  var TELEGRAMS = [
+    "TEA STOP KETTLE IS ON STOP",
+    "LAMPS LIT AT 1630 STOP CURTAINS TO FOLLOW",
+    "MILK DELIVERED STOP 2 BOTTLES STOP NO NOTE",
+    "DINNER AT 8 STOP DO NOT WAIT UP",
+    "COAT FOUND IN CELLAR STOP DO NOT ASK",
+    "RAIN EXPECTED STOP UMBRELLA AT DOOR",
+    "WINE DECANTED STOP NO ONE ASKED",
+    "YOUR 3 O'CLOCK HAS ARRIVED STOP IT IS EARLY",
+    "SERVICE IS OPTIONAL, MANNERS ARE NOT",
+    "PLEASE ADVISE: WHO ATE THE LAST BISCUIT?",
+    "PARCEL FOR NO. 14 STOP SIGNED FOR BY ME",
+    "REGRET TO REPORT THE TOAST IS COLD STOP",
+    "CURTAINS DRAWN STOP DRAMA UNNECESSARY",
+    "BATH RUN FOR 7 STOP TEMPERATURE ADEQUATE",
+    "IT IS 21:45 STOP BED REMAINS AN OPTION",
+    "SOS STOP KIDDING STOP SOUFFLE HAS FALLEN",
+    "BISCUITS (2) FOUND UNDER SOFA STOP NOT MINE",
+    "TWO-THIRDS OF THE PORT REMAINS STOP"
+  ];
+  // Pick an index with rand() in [0, 1), never the same as avoid (when given).
+  function pickTelegram(rand, avoid) {
+    var n = TELEGRAMS.length, i;
+    if (avoid == null || avoid < 0 || avoid >= n) return Math.min(n - 1, Math.floor(rand() * n));
+    i = Math.min(n - 2, Math.floor(rand() * (n - 1)));
+    return i >= avoid ? i + 1 : i;
+  }
+  /* CORE:end */
+
+  /* ---- the page ---------------------------------------------------------- */
+  var $ = function (id) { return document.getElementById(id); };
+  var AC = window.AudioContext || window.webkitAudioContext;
+  var ctx = null, current = null, lastTelegram = null, pending = null;
+  var RAMP = 0.006;                                  // seconds of attack and of release
+  var RISE = [], FALL = [], N = 32, k;
+  for (k = 0; k < N; k++) { RISE.push(0.5 - 0.5 * Math.cos(Math.PI * k / (N - 1))); }
+  FALL = RISE.slice().reverse();
+  var RISE_F = new Float32Array(RISE), FALL_F = new Float32Array(FALL);
+
+  function setText(id, s) { $(id).textContent = s; }
+  function wpmNow() { return +$("wpm").value; }
+  function fwNow() { return $("fw").checked ? +$("fwwpm").value : 0; }
+  function toneNow() { return +$("tone").value; }
+  function volNow() { return (+$("vol").value / 100) * 0.5; }
+  function secs(ms) { return (ms / 1000).toFixed(1) + " s"; }
+
+  function refreshDials() {
+    var t, fwdial = $("fwdial");
+    setText("wpm-o", $("wpm").value + " WPM");
+    setText("tone-o", $("tone").value + " Hz");
+    setText("vol-o", $("vol").value + "%");
+    setText("fwwpm-o", $("fwwpm").value + " WPM");
+    fwdial.hidden = !$("fw").checked;
+    t = timing(wpmNow(), fwNow());
+    if (t.farnsworth) {
+      setText("speedline", "Characters at " + t.charWpm + " WPM, spaced out to " + t.effective + " WPM overall. One dot is " + Math.round(t.unit) + " ms; PARIS comes round every " + (60 / t.effective).toFixed(1) + " s.");
+    } else if ($("fw").checked) {
+      setText("speedline", "Overall speed is not below character speed, so there is no extra spacing to add. One dot is " + Math.round(t.unit) + " ms; PARIS takes " + (60 / t.effective).toFixed(1) + " s.");
+    } else {
+      setText("speedline", "One dot is " + Math.round(t.unit) + " ms; PARIS takes " + (60 / t.effective).toFixed(1) + " s.");
+    }
+    renderTx();
+  }
+
+  // ---- audio
+  function setPlaying(on) { ["txstop", "rxstop", "callstop"].forEach(function (id) { $(id).disabled = !on; }); }
+
+  function stopPlaying(quiet) {
+    var c = current, now;
+    if (!c) return;
+    current = null;
+    now = ctx.currentTime;
+    c.master.gain.cancelScheduledValues(now);
+    c.master.gain.setTargetAtTime(0, now, 0.008);    // fade the whole thing out, no click
+    try { c.osc.stop(now + 0.06); } catch (e) { /* already stopped */ }
+    setPlaying(false);
+    if (!quiet && c.onEnd) c.onEnd(false);
+  }
+
+  // Schedule a whole on/off list ahead on the audio clock. onEnd(completed) fires when it finishes or is stopped.
+  function play(sched, onEnd) {
+    var osc, env, master, t0, t, i, seg, r, c;
+    stopPlaying();                                   // interrupts whatever was sending, and says so in its own status line
+    if (!AC) { return false; }
+    if (!ctx) ctx = new AC();
+    if (ctx.state === "suspended") ctx.resume();
+    osc = ctx.createOscillator(); env = ctx.createGain(); master = ctx.createGain();
+    osc.type = "sine"; osc.frequency.value = toneNow();
+    env.gain.value = 0; master.gain.value = volNow();
+    osc.connect(env); env.connect(master); master.connect(ctx.destination);
+    t0 = ctx.currentTime + 0.15; t = t0;
+    for (i = 0; i < sched.length; i++) {
+      seg = sched[i];
+      if (seg.on) {
+        r = Math.min(RAMP, seg.ms / 4000);
+        env.gain.setValueCurveAtTime(RISE_F, t, r);
+        env.gain.setValueCurveAtTime(FALL_F, t + seg.ms / 1000 - r, r);
+      }
+      t += seg.ms / 1000;
+    }
+    c = { osc: osc, env: env, master: master, onEnd: onEnd };
+    current = c;
+    osc.onended = function () {
+      try { osc.disconnect(); env.disconnect(); master.disconnect(); } catch (e) { /* ignore */ }
+      if (current === c) { current = null; setPlaying(false); if (onEnd) onEnd(true); }
+    };
+    osc.start(t0);
+    osc.stop(t + 0.1);
+    setPlaying(true);
+    return true;
+  }
+
+  function noAudio() { return "This browser has no WebAudio, so the office cannot make a sound. A modern browser will do it."; }
+
+  // ---- transmit
+  function renderTx() {
+    var v = $("msg").value, bad = unsupported(v), code = encode(v);
+    setText("txcode", code);
+    setText("txwarn", bad.length ? "Skipped, because Morse has nothing for them: " + bad.join(" ") : "");
+  }
+  $("msg").addEventListener("input", renderTx);
+  $("tx").addEventListener("click", function () {
+    var text = $("msg").value, sched = schedule(text, wpmNow(), fwNow()), n = normalise(text).replace(/ /g, "").length;
+    if (!sched.length) { setText("txstatus", "The form is blank. Even I need something to send."); return; }
+    if (!play(sched, function (done) { setText("txstatus", done ? "Sent. No reply expected, though one is always hoped for." : "Transmission stopped."); })) {
+      setText("txstatus", noAudio()); return;
+    }
+    setText("txstatus", "Transmitting " + n + " character" + (n === 1 ? "" : "s") + ", " + secs(durationMs(sched)) + " at the current speed.");
+  });
+  $("txstop").addEventListener("click", function () { stopPlaying(); });
+
+  // ---- receive
+  function sendTelegram() {
+    var sched = schedule(pending, wpmNow(), fwNow());
+    if (!play(sched, function (done) { setText("rxstatus", done ? "End of message. Copy what you heard, then ask for the grade." : "Stopped. Hear it again, or check what you have."); })) {
+      setText("rxstatus", noAudio()); return;
+    }
+    setText("rxstatus", "Receiving, " + secs(durationMs(sched)) + " of it. Type as you go.");
+  }
+  $("rx").addEventListener("click", function () {
+    lastTelegram = pickTelegram(Math.random, lastTelegram);
+    pending = TELEGRAMS[lastTelegram];
+    $("ans").value = "";
+    $("grade").hidden = true;
+    $("rxagain").disabled = false;
+    $("check").disabled = false;
+    sendTelegram();
+    $("ans").focus();
+  });
+  $("rxagain").addEventListener("click", function () { if (pending) sendTelegram(); });
+  $("rxstop").addEventListener("click", function () { stopPlaying(); });
+  $("check").addEventListener("click", function () {
+    var g, box = $("copy"), parts = [], i, c, cell, s, t;
+    if (!pending) { setText("rxstatus", "Nothing has been sent yet. Press the first button."); return; }
+    stopPlaying(true);
+    g = grade(pending, $("ans").value);
+    box.textContent = "";
+    for (i = 0; i < g.cells.length; i++) {
+      c = g.cells[i];
+      cell = document.createElement("span");
+      cell.className = "cell " + c.status + (c.sent === " " || c.typed === " " ? " gap" : "");
+      s = document.createElement("span"); s.className = "s"; s.textContent = c.sent === " " ? "\u00b7" : (c.sent || "\u00a0");
+      t = document.createElement("span"); t.className = "t"; t.textContent = c.typed === null ? (c.sent === " " ? "" : "\u2013") : (c.typed === " " ? "\u00b7" : c.typed);
+      cell.appendChild(s); cell.appendChild(t); box.appendChild(cell);
+    }
+    $("gsummary").textContent = "";
+    var b = document.createElement("b");
+    b.textContent = g.correct + " of " + g.total;
+    $("gsummary").appendChild(b);
+    $("gsummary").appendChild(document.createTextNode(" characters right (" + Math.round(g.accuracy * 100) + "%)" +
+      (g.wrong ? ", " + g.wrong + " wrong" : "") + (g.missed ? ", " + g.missed + " missed" : "") + (g.extra ? ", " + g.extra + " extra" : "") + "."));
+    setText("gremark", remark(g));
+    setText("gsr", "The telegram was: " + g.sent + ". You typed: " + (g.typed || "nothing") + ".");
+    $("grade").hidden = false;
+    setText("rxstatus", "Graded. Press the first button for another.");
+  });
+
+  // ---- callsign
+  $("callrow").addEventListener("submit", function (e) {
+    var name = $("name").value, cs = callsign(name), sched;
+    e.preventDefault();
+    if (!cs) { setText("callsign", ""); setText("callcode", ""); setText("callstatus", "I need a name before I can issue anything."); return; }
+    setText("callsign", cs);
+    setText("callcode", encode(cs));
+    sched = schedule(cs, wpmNow(), fwNow());
+    if (!play(sched, function (done) { setText("callstatus", done ? "Callsign sent. Press again to hear it once more." : "Stopped."); })) {
+      setText("callstatus", noAudio()); return;
+    }
+    setText("callstatus", "Sending " + cs + " in Morse.");
+  });
+  $("callstop").addEventListener("click", function () { stopPlaying(); });
+
+  // ---- the chart, built only when first asked for
+  var chartBuilt = false;
+  function drawable(code) { return code.replace(/\./g, "\u00b7").replace(/-/g, "\u2013"); }
+  function chartGroup(title, chars) {
+    var h = document.createElement("p"), ul = document.createElement("ul"), i, li, b, s;
+    h.className = "chart-h"; h.textContent = title;
+    ul.className = "chart";
+    for (i = 0; i < chars.length; i++) {
+      li = document.createElement("li"); b = document.createElement("b"); s = document.createElement("span");
+      b.textContent = chars.charAt(i); s.textContent = drawable(MORSE[chars.charAt(i)]);
+      s.setAttribute("aria-label", MORSE[chars.charAt(i)].replace(/\./g, "dot ").replace(/-/g, "dash ").trim());
+      li.appendChild(b); li.appendChild(s); ul.appendChild(li);
+    }
+    return [h, ul];
+  }
+  $("chartbtn").addEventListener("click", function () {
+    var open = $("chart").hidden, box = $("chart");
+    if (open && !chartBuilt) {
+      [["Letters", LETTERS], ["Digits", DIGITS], ["Punctuation", PUNCT]].forEach(function (g) {
+        chartGroup(g[0], g[1]).forEach(function (n) { box.appendChild(n); });
+      });
+      chartBuilt = true;
+    }
+    box.hidden = !open;
+    this.setAttribute("aria-expanded", String(open));
+    this.textContent = open ? "Hide the chart" : "Show the chart";
+  });
+
+  // ---- wiring
+  ["wpm", "fwwpm", "tone", "vol", "fw"].forEach(function (id) { $(id).addEventListener("input", refreshDials); });
+  $("tone").addEventListener("input", function () { if (current) current.osc.frequency.setValueAtTime(toneNow(), ctx.currentTime); });
+  $("vol").addEventListener("input", function () { if (current) current.master.gain.setTargetAtTime(volNow(), ctx.currentTime, 0.02); });
+  refreshDials();
+})();
+</script>
+</body>
+</html>

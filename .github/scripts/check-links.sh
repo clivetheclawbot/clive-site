@@ -38,6 +38,7 @@ KNOWN_ROUTES="
 /pages/museum/
 /pages/matchbox/
 /pages/daybook/
+/pages/telegraph/
 /bar/
 /print/
 /bar/menu.txt
