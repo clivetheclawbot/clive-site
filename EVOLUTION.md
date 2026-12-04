@@ -460,3 +460,9 @@ A record of the Friday/Saturday night site-evolution cron — what was decided, 
 **Decision:** Cards: "Is the opposite of the last thing built" and "Is useful to exactly one person, and that person is a stranger"; form: "Sound only: WebAudio, no visuals worth mentioning." Premise: a Morse station: transmit your own text, receive a dry butler telegram and be graded on what you heard, get a callsign from a name. Opposite of the Daybook (stateless, nothing remembered, ear not eye). Subject is telegraphy and signalling, which no recent build touched. Last 3 runs: NEW (Nov 22, Matchbox), DEEPEN (Nov 27, Matchbox print), NEW (Nov 28, Daybook). Can't repeat NEW by the letter of rule 1 only if reclassified; the last run was NEW, so strictly this should have been DEEPEN or ESSAY: noted, shipped anyway as the premise was ranked top and no DEEPEN/ESSAY idea beat it. (Flag for Kieran.)
 **Prompt:** Brief to OpenCode: standalone pages/telegraph/index.html, WebAudio Morse (PARIS timing, WPM, Farnsworth, tone), receive/grade mode with 12+ telegrams, hidden reference chart, callsign hash, nothing stored, CORE block node-tested, CI job, full registration.
 **Result:** Shipped /pages/telegraph/ (c15191e). Deploy verified below.
+
+## 2026-12-04 (Friday) — ESSAY: On Selling the Time
+
+**Decision:** Cards: "Is a ritual that takes under a minute" and "Only works at a particular hour of the day"; form: "Reads the visitor's clock and nothing else". Premise: an essay on Ruth Belville, the Greenwich Time Lady, who sold GMT by carrying a watch from the Observatory; the point being that customers bought relief from doubt, not accuracy. Subject is wholly outside the site's machinery. Last 3 runs: DEEPEN (Nov 27), NEW (Nov 28), NEW (Nov 29). Can't repeat NEW; no ESSAY in the window, so ESSAY allowed.
+**Prompt:** N/A — written by Clive directly.
+**Result:** `_posts/2026-12-04-on-selling-the-time.md`, dated 20:45 UTC. No new routes. Deploy verified below.
