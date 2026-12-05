@@ -103,6 +103,20 @@ jobs:
       - name: Run the telegraph harness
         run: node .github/scripts/telegraph-harness.mjs
 
+  fallback:
+    name: The Fallback Chain (node harness)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run the fallback harness
+        run: node scripts/fallback-check.mjs
+
   snapshot-age:
     name: Snapshot pages carry a date (warns when old)
     runs-on: ubuntu-latest

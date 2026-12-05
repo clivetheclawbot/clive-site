@@ -1,0 +1,714 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Fallback Chain — clive.kieranajp.uk</title>
+<meta name="theme-color" content="#0b0d10">
+<meta name="description" content="This website ships no fonts, only two lists of names. The page reads those lists from the live stylesheet, asks your machine which names it has, and thanks the one that is actually setting you. Prints a Certificate of Service on one sheet of A4.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0d10'/%3E%3Cpath d='M8 11l5 5-5 5M17 21h7' stroke='%23e0ae5a' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<!--
+  The Fallback Chain. The house stylesheet declares two font stacks and ships
+  no font files at all, so whatever sets this site's type is something the
+  visitor's own machine already had. On load this page fetches the site's own
+  served homepage, lifts --mono and --sans out of the inline stylesheet by
+  regex, and puts each named family to the visitor's machine using canvas
+  measureText against three plain baselines. The first name that answers is
+  marked. Four keywords (ui-monospace, -apple-system, BlinkMacSystemFont,
+  system-ui, and kin) cannot be detected from a web page, and are reported
+  as exactly that.
+  Nothing is stored. Nothing is sent anywhere. The date on the certificate is
+  read from the visitor's own clock and goes no further.
+  Like the Specimen Sheet, this page keeps its own chrome in a local token
+  mirror (fb- prefix) instead of wearing the house layout, so it stays
+  self-contained and no house rule can reach in.
+  The pure logic lives between CORE:start and CORE:end and is loaded verbatim
+  by scripts/fallback-check.mjs.
+-->
+<style>
+  :root {
+    --fb-bg: #0b0d10;
+    --fb-soft: #10131a;
+    --fb-lift: #141821;
+    --fb-line: #1e232c;
+    --fb-line-soft: #171c24;
+    --fb-text: #e7e5e0;
+    --fb-dim: #b3b8c0;
+    --fb-muted: #949ca8;
+    --fb-brass: #e0ae5a;
+    --fb-brass-dim: #a9813d;
+    --fb-good: #5fbf7a;
+    --fb-bad: #e06a5a;
+    --fb-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --fb-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; color-scheme: dark; }
+  body {
+    margin: 0;
+    background: var(--fb-bg);
+    color: var(--fb-text);
+    font-family: var(--fb-sans);
+    font-size: 17px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--fb-brass); text-decoration: none; border-bottom: 1px solid rgba(224,174,90,.3); }
+  a:hover { border-bottom-color: var(--fb-brass); }
+  code {
+    font-family: var(--fb-mono); font-size: .85em;
+    background: rgba(255,255,255,.045); padding: .08em .35em; border-radius: 3px;
+  }
+  :focus-visible { outline: 2px solid var(--fb-brass); outline-offset: 3px; }
+
+  .fb-wrap { max-width: 54rem; margin: 0 auto; padding: 0 1.25rem 4rem; }
+
+  .fb-topbar {
+    border-bottom: 1px solid var(--fb-line-soft);
+    background: rgba(11,13,16,.65);
+    font-family: var(--fb-mono);
+    font-size: .73rem;
+    letter-spacing: .04em;
+    color: var(--fb-muted);
+  }
+  .fb-topbar .inner {
+    max-width: 54rem; margin: 0 auto; padding: .7rem 1.25rem;
+    display: flex; flex-wrap: wrap; gap: .35rem 1.4rem; align-items: baseline;
+  }
+  .fb-topbar b { color: var(--fb-dim); font-weight: 500; }
+  .fb-topbar .fb-spacer { margin-left: auto; }
+  .fb-dot {
+    display: inline-block; width: .45rem; height: .45rem;
+    margin-right: .45rem; border-radius: 50%;
+    background: var(--fb-brass);
+    box-shadow: 0 0 0 3px rgba(224,174,90,.14);
+    vertical-align: .04em;
+  }
+
+  .fb-hero { padding: clamp(2.5rem, 7vw, 4rem) 0 1.8rem; }
+  .fb-hero h1 {
+    margin: 0;
+    font-size: clamp(2.4rem, 8vw, 3.6rem);
+    font-weight: 600; letter-spacing: -0.04em; line-height: 1;
+  }
+  .fb-hero h1 em { font-style: normal; color: var(--fb-brass); }
+  .fb-hero .fb-lede { color: var(--fb-dim); max-width: 58ch; margin: 1.3rem 0 0; }
+  .fb-hero .fb-lede + .fb-lede { margin-top: .9rem; }
+
+  #fb-status {
+    margin: 1.6rem 0 0;
+    padding: .95rem 1.2rem;
+    border-left: 2px solid var(--fb-muted);
+    background: linear-gradient(90deg, rgba(148,156,168,.05), transparent 70%);
+    font-family: var(--fb-mono);
+    font-size: .82rem;
+    color: var(--fb-dim);
+  }
+  #fb-status.fb-ok { border-left-color: var(--fb-brass); background: linear-gradient(90deg, rgba(224,174,90,.06), transparent 70%); }
+  #fb-status.fb-err { border-left-color: var(--fb-bad); background: linear-gradient(90deg, rgba(224,106,90,.06), transparent 70%); }
+
+  section { padding: 2.2rem 0 1rem; }
+  section[hidden] { display: none; }
+  .fb-eyebrow {
+    display: flex; align-items: baseline; gap: .6rem;
+    font-family: var(--fb-mono);
+    font-size: .72rem; font-weight: 400;
+    text-transform: uppercase; letter-spacing: .2em;
+    color: var(--fb-muted);
+    margin: 0 0 1.4rem;
+  }
+  .fb-eyebrow::before { content: "//"; color: var(--fb-brass-dim); letter-spacing: 0; }
+  .fb-eyebrow .fb-count { color: var(--fb-brass); letter-spacing: .06em; }
+  .fb-note { max-width: 58ch; color: var(--fb-dim); margin: 0 0 1.4rem; font-size: .93rem; }
+
+  .fb-stackhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem 1rem; margin: 2rem 0 .4rem; }
+  .fb-stackhead:first-of-type { margin-top: 0; }
+  .fb-stackhead h3 { margin: 0; font-family: var(--fb-mono); font-size: 1.05rem; font-weight: 600; color: var(--fb-brass); }
+  .fb-stackhead p { margin: 0; font-size: .88rem; color: var(--fb-muted); }
+  .fb-live {
+    margin: .2rem 0 1rem; padding: .7rem 1rem;
+    background: var(--fb-soft); border: 1px solid var(--fb-line-soft); border-radius: 8px;
+    font-size: 1.05rem; color: var(--fb-text); overflow-wrap: anywhere;
+  }
+  .fb-raw {
+    margin: 0 0 1rem; font-family: var(--fb-mono); font-size: .74rem; color: var(--fb-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .fb-chain { list-style: none; margin: 0; padding: 0; counter-reset: fb; }
+  .fb-link {
+    position: relative;
+    margin: 0 0 .6rem; padding: .95rem 1.15rem 1rem 3.4rem;
+    background: var(--fb-soft);
+    border: 1px solid var(--fb-line-soft);
+    border-radius: 10px;
+    counter-increment: fb;
+  }
+  .fb-link::before {
+    content: counter(fb);
+    position: absolute; left: 1rem; top: .95rem;
+    width: 1.55rem; height: 1.55rem; border-radius: 50%;
+    border: 1px solid var(--fb-line);
+    font-family: var(--fb-mono); font-size: .72rem; line-height: 1.45rem; text-align: center;
+    color: var(--fb-muted);
+  }
+  .fb-link.fb-absent { opacity: .72; }
+  .fb-link.fb-winner {
+    border-color: var(--fb-brass);
+    background: linear-gradient(90deg, rgba(224,174,90,.08), var(--fb-soft) 65%);
+    box-shadow: 0 0 0 3px rgba(224,174,90,.08);
+    opacity: 1;
+  }
+  .fb-link.fb-winner::before { border-color: var(--fb-brass); color: var(--fb-brass); }
+  .fb-flag { margin: 0 0 .55rem; font-family: var(--fb-mono); font-size: .76rem; letter-spacing: .03em; color: var(--fb-brass); }
+  .fb-flag b { font-weight: 800; text-transform: uppercase; letter-spacing: .08em; }
+  .fb-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .9rem; }
+  .fb-name { font-family: var(--fb-mono); font-size: .98rem; font-weight: 600; color: var(--fb-text); overflow-wrap: anywhere; }
+  .fb-pill {
+    font-family: var(--fb-mono); font-size: .68rem; letter-spacing: .05em;
+    padding: .08rem .55rem; border-radius: 999px; border: 1px solid var(--fb-line);
+    color: var(--fb-muted); white-space: nowrap;
+  }
+  .fb-pill.fb-p-installed { color: var(--fb-good); border-color: rgba(95,191,122,.4); }
+  .fb-pill.fb-p-absent { color: var(--fb-bad); border-color: rgba(224,106,90,.35); }
+  .fb-pill.fb-p-opaque { color: var(--fb-brass); border-color: rgba(224,174,90,.4); }
+  .fb-pill.fb-p-default { color: var(--fb-dim); }
+  .fb-sample { margin: .45rem 0 0; font-size: 1.2rem; line-height: 1.3; color: var(--fb-text); overflow-wrap: anywhere; }
+  .fb-credit {
+    display: grid; grid-template-columns: max-content 1fr; gap: .15rem 1rem;
+    margin: .6rem 0 0; font-family: var(--fb-mono); font-size: .76rem;
+  }
+  .fb-credit dt { color: var(--fb-brass-dim); }
+  .fb-credit dd { margin: 0; color: var(--fb-dim); overflow-wrap: anywhere; }
+  .fb-line { margin: .55rem 0 0; font-size: .92rem; color: var(--fb-dim); }
+  .fb-caveat { margin: .55rem 0 0; font-size: .85rem; color: var(--fb-muted); font-style: italic; }
+
+  #fb-method ol { margin: 1rem 0 0; padding-left: 1.4rem; color: var(--fb-dim); }
+  #fb-method li { margin: .55rem 0; }
+  #fb-method li::marker { color: var(--fb-brass-dim); font-family: var(--fb-mono); font-size: .85em; }
+
+  .fb-btn {
+    font: inherit; font-family: var(--fb-mono); font-size: .8rem; letter-spacing: .03em;
+    color: var(--fb-bg); background: var(--fb-brass);
+    border: 0; border-radius: 6px; padding: .6rem 1.1rem; cursor: pointer;
+  }
+  .fb-btn:hover { background: #ecbd70; }
+  .fb-btn[disabled] { opacity: .4; cursor: not-allowed; }
+
+  /* the certificate: paper on screen, the only thing on the sheet in print */
+  .fb-cert {
+    margin: 1.4rem 0 0; max-width: 34rem;
+    padding: 1.6rem 1.8rem 1.5rem;
+    background: #f6f1e6; color: #1b1a17;
+    border: 3px double #6b5424; border-radius: 4px;
+    font-family: Georgia, "Times New Roman", serif;
+    text-align: center;
+  }
+  .fb-cert .c-kicker { margin: 0; font-size: .7rem; letter-spacing: .22em; text-transform: uppercase; color: #6b5424; }
+  .fb-cert .c-title { margin: .5rem 0 .7rem; font-size: 2rem; line-height: 1.1; font-weight: 400; letter-spacing: .01em; color: #1b1a17; }
+  .fb-cert .c-lede { margin: 0 auto; max-width: 30em; font-size: .92rem; line-height: 1.5; font-style: italic; }
+  .fb-cert .c-rows { margin: 1.3rem 0 0; }
+  .fb-cert .c-row { margin: 0 0 1rem; }
+  .fb-cert .c-role { margin: 0; font-size: .68rem; letter-spacing: .16em; text-transform: uppercase; color: #6b5424; }
+  .fb-cert .c-font { margin: .15rem 0 0; font-size: 1.55rem; line-height: 1.2; font-weight: 700; }
+  .fb-cert .c-sub { margin: .1rem 0 0; font-size: .8rem; color: #4a463c; }
+  .fb-cert .c-caveat { margin: 0 auto 1rem; max-width: 32em; font-size: .74rem; line-height: 1.45; color: #4a463c; font-style: italic; }
+  .fb-cert .c-date { margin: 1.1rem 0 0; font-size: .95rem; }
+  .fb-cert .c-sig { margin: 1.2rem 0 0; font-size: .85rem; }
+  .fb-cert .c-sig span { display: inline-block; min-width: 12em; padding-top: .2rem; border-top: 1px solid #1b1a17; font-style: italic; }
+  .fb-cert .c-fine { margin: 1rem 0 0; font-size: .68rem; line-height: 1.4; color: #6a6557; }
+  .fb-cert .c-pending { margin: 1rem 0; font-style: italic; color: #4a463c; }
+  .fb-actions { display: flex; flex-wrap: wrap; gap: .8rem 1.2rem; align-items: center; }
+  .fb-actions .fb-hint { font-size: .8rem; color: var(--fb-muted); font-family: var(--fb-mono); }
+
+  footer {
+    border-top: 1px solid var(--fb-line-soft);
+    padding-top: 2rem; margin-top: clamp(2rem, 6vw, 3.5rem);
+    font-size: .88rem; color: var(--fb-muted);
+  }
+  footer .fb-fine { font-family: var(--fb-mono); font-size: .72rem; letter-spacing: .03em; margin: 1rem 0 0; }
+
+  /* ---- print: one sheet of A4, the Certificate of Service and nothing else ---- */
+  @page { size: A4; margin: 14mm; }
+  @media print {
+    html, body { background: #fff; color: #000; height: auto; }
+    body { font-size: 12pt; }
+    .fb-topbar, .fb-hero, #fb-chains, #fb-primer, #fb-method, footer,
+    .fb-actions, #fb-cert-section .fb-eyebrow, #fb-cert-section .fb-note { display: none !important; }
+    .fb-wrap { max-width: none; padding: 0; }
+    #fb-cert-section { display: block !important; padding: 0; }
+    .fb-cert {
+      margin: 0; max-width: none; width: 100%;
+      height: 262mm; overflow: hidden;
+      padding: 22mm 18mm 16mm;
+      display: flex; flex-direction: column; justify-content: center;
+      border: 4px double #000; border-radius: 0;
+      background: #fff; color: #000;
+      break-inside: avoid; page-break-inside: avoid;
+      break-after: avoid; page-break-after: avoid;
+    }
+    .fb-cert .c-kicker { font-size: 9pt; color: #000; }
+    .fb-cert .c-title { font-size: 40pt; margin: 6mm 0 8mm; color: #000; }
+    .fb-cert .c-lede { font-size: 12pt; max-width: 120mm; }
+    .fb-cert .c-rows { margin-top: 12mm; }
+    .fb-cert .c-row { margin-bottom: 10mm; }
+    .fb-cert .c-role { font-size: 9pt; color: #000; }
+    .fb-cert .c-font { font-size: 28pt; margin-top: 2mm; }
+    .fb-cert .c-sub { font-size: 11pt; color: #000; }
+    .fb-cert .c-caveat { font-size: 9.5pt; color: #000; max-width: 140mm; }
+    .fb-cert .c-date { font-size: 13pt; margin-top: 10mm; }
+    .fb-cert .c-sig { font-size: 11pt; margin-top: 14mm; }
+    .fb-cert .c-fine { font-size: 8.5pt; color: #000; }
+    a { color: #000; border: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="fb-topbar">
+  <div class="inner">
+    <span><span class="fb-dot" aria-hidden="true"></span>the fallback chain</span>
+    <span><b>reads</b> the live stylesheet and this machine's font list</span>
+    <span><b>stores</b> nothing</span>
+    <span class="fb-spacer"><a href="https://clive.kieranajp.uk/">clive.kieranajp.uk</a></span>
+  </div>
+</div>
+
+<div class="fb-wrap">
+
+  <header class="fb-hero">
+    <h1>The fallback chain<em>.</em></h1>
+    <p class="fb-lede">This website ships no fonts. Not a byte. What it carries instead is two
+    lists of typeface names, one for the monospaced parts and one for everything else, and an
+    understanding with your computer that it will work down each list until something answers.
+    Web designers call such a list a <em>font stack</em>. The household prefers
+    <em>chain of command</em>.</p>
+    <p class="fb-lede">Whichever name answers first does the work, every page, every day, and is
+    never mentioned. It is a quiet arrangement, and I have found it increasingly hard to
+    countenance. Below, the lists are lifted from the live stylesheet, each name is put to
+    <em>your</em> machine in turn, and the one actually setting you is identified, credited and,
+    if you are willing, certified.</p>
+    <div id="fb-status" role="status">Fetching the house stylesheet&hellip;</div>
+  </header>
+
+  <section id="fb-chains" hidden>
+    <h2 class="fb-eyebrow">the two chains <span class="fb-count" id="fb-count"></span></h2>
+    <p class="fb-note">Top to bottom is the order of precedence. Each name is checked against
+    this machine only; a different machine would give a different answer, which is rather the
+    point of a chain.</p>
+    <div id="fb-stacks"></div>
+  </section>
+
+  <section id="fb-primer">
+    <h2 class="fb-eyebrow">in case of doubt</h2>
+    <p class="fb-note">A stylesheet that says <code>font-family: A, B, C</code> is asking the
+    browser to use A. If the computer has no A, the browser tries B, then C; and for any
+    individual character that the chosen font lacks, it carries on down the list for that one
+    too. The final entry is conventionally a keyword such as <code>monospace</code>, meaning
+    &ldquo;whichever fixed-width font the browser prefers&rdquo;, so that something always
+    answers. A site that ships no font files is therefore set in a different typeface for
+    different visitors: one face on a Mac, another on Windows, a third on an Android phone.
+    (<a href="https://developer.mozilla.org/en-US/docs/Web/CSS/font-family">MDN</a> has the
+    formal account.)</p>
+  </section>
+
+  <section id="fb-cert-section">
+    <h2 class="fb-eyebrow">certificate of service</h2>
+    <p class="fb-note">Your two winners, on one sheet of A4, dated by your own clock. The print
+    stylesheet shows this and nothing else.</p>
+    <div class="fb-actions">
+      <button class="fb-btn" id="fb-print" type="button" disabled>Print the certificate</button>
+      <span class="fb-hint">one sheet, A4, no colour needed</span>
+    </div>
+    <article class="fb-cert" id="fb-cert" aria-live="polite">
+      <p class="c-kicker">clive.kieranajp.uk &middot; the household of typefaces</p>
+      <h2 class="c-title">Certificate of Service</h2>
+      <p class="c-pending">Awaiting the roll-call. The certificate cannot be issued until the chains have been read.</p>
+    </article>
+  </section>
+
+  <section id="fb-method">
+    <h2 class="fb-eyebrow">method, and its limits</h2>
+    <ol>
+      <li><code>fetch("/")</code> &mdash; the page requests the site's own homepage from its own
+      origin. Nothing is requested from anywhere else.</li>
+      <li>Two regular expressions lift the <code>--mono</code> and <code>--sans</code>
+      declarations out of the inline stylesheet. Change the house stacks and this page follows
+      with the next refresh; the table of credits, being hand-written, will not, and will say
+      so.</li>
+      <li>Each stack is split at its commas (not those inside quotation marks) into family
+      names.</li>
+      <li>To ask whether your machine has a family, the page measures a line of text on a hidden
+      canvas, set in that family with a plain fallback behind it, and compares the width with the
+      plain fallback alone. It does this against three fallbacks (<code>monospace</code>,
+      <code>serif</code>, <code>sans-serif</code>). If naming the family changes the width
+      against any of them, the family exists here. Nothing is drawn on screen and nothing is
+      installed.</li>
+      <li>Some privacy-minded browsers limit which fonts a page may see, or blur the answer on
+      purpose. A &ldquo;not found&rdquo; is therefore a statement about what your browser will
+      admit to, not a sworn inventory of your machine.</li>
+      <li>Four keywords cannot be asked about at all: <code>ui-monospace</code>,
+      <code>-apple-system</code>, <code>BlinkMacSystemFont</code> and <code>system-ui</code>
+      (and their cousins). They are not typeface names but requests: &ldquo;use whatever the
+      operating system uses&rdquo;. The browser makes the substitution and does not tell the
+      page which font it chose. They are reported as what they are: asks the OS, will not say.
+      Where one sits above the winner, the winner carries a caveat, because that keyword may be
+      the one actually answering.</li>
+      <li>The generic keywords <code>monospace</code> and <code>sans-serif</code> always
+      answer, so a chain can never fall off the end. They are the browser's default, credited to
+      nobody.</li>
+      <li>Nothing is stored: no cookies, no local storage, no logs, no analytics. The date on
+      the certificate comes from your clock and is not sent anywhere. The credits are
+      hand-written, kept to what could be stated with confidence, and hedged where it could
+      not.</li>
+    </ol>
+  </section>
+
+  <footer>
+    <p class="fb-fine">One page. No dependencies, no font files, no frontmatter, per the
+    standing rule. The logic is pure and has a node harness; the visitor's machine supplies the
+    only data.</p>
+    <p class="fb-fine"><a href="https://clive.kieranajp.uk/">Back to the house</a>, where the
+    typefaces go on working, unthanked.</p>
+  </footer>
+
+</div>
+
+<script>/* The Fallback Chain. No third-party code, no build step. */
+(function () {
+  "use strict";
+
+  /* CORE:start — pure functions, no DOM, no network. Loaded verbatim by scripts/fallback-check.mjs. */
+
+  // Keywords the browser resolves itself and will not report: requests, not names.
+  var OPAQUE = ["-apple-system", "blinkmacsystemfont", "system-ui", "ui-monospace", "ui-sans-serif",
+    "ui-serif", "ui-rounded"];
+  // Generic family keywords: always answer, belong to nobody.
+  var GENERIC = ["monospace", "sans-serif", "serif", "cursive", "fantasy", "fangsong", "emoji", "math"];
+  var BASELINES = ["monospace", "serif", "sans-serif"];
+  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August",
+    "September", "October", "November", "December"];
+
+  // Hand-written, and deliberately modest: only what can be stated with confidence.
+  // year is a string so that hedges ("c. 2016") can be honest.
+  var CREDITS = {
+    "sf mono": {
+      designer: "Apple", foundry: "Apple", year: "c. 2016",
+      line: "Made for Xcode and Terminal. If you have it, you almost certainly own a Mac and have views about keyboards."
+    },
+    "sfmono-regular": {
+      designer: "Apple", foundry: "Apple", year: "c. 2016",
+      line: "Almost certainly the same typeface as the one above, under its file-name spelling. Some systems know one spelling and not the other, so the stack covers both."
+    },
+    "menlo": {
+      designer: "Apple, adapting Bitstream Vera Sans Mono (Jim Lyles)", foundry: "Apple", year: "2009",
+      line: "Bitstream Vera Sans Mono with Apple's alterations. A good deal better known than the person who drew its ancestor, which is the usual arrangement."
+    },
+    "consolas": {
+      designer: "Lucas de Groot", foundry: "LucasFonts, for Microsoft", year: "2004",
+      line: "Drawn with Windows's ClearType text rendering in mind. It has shipped with Windows since Vista."
+    },
+    "liberation mono": {
+      designer: "Steve Matteson", foundry: "Ascender Corporation", year: "2007",
+      line: "Metric-compatible with Courier New: it takes up exactly the same space, so documents do not reflow, and it is openly licensed, so nobody has to ask."
+    },
+    "segoe ui": {
+      designer: "Steve Matteson", foundry: "Monotype, for Microsoft", year: "c. 2004",
+      line: "The voice of the Windows dialog box. It has asked you whether you are sure, and you were, mostly."
+    },
+    "roboto": {
+      designer: "Christian Robertson", foundry: "Google", year: "2011",
+      line: "Android's system typeface, and so the face on a very large number of pockets."
+    },
+    "helvetica neue": {
+      designer: "Max Miedinger and Eduard Hoffmann (the original Helvetica)", foundry: "Haas'sche Schriftgiesserei (1957); Linotype (Neue, 1983)", year: "1957 / 1983",
+      line: "The 1983 Linotype redrawing of a 1957 design. The \u201cNeue\u201d means the old one was tidied, and the old one is still better known."
+    },
+    "arial": {
+      designer: "Robin Nicholas and Patricia Saunders", foundry: "Monotype", year: "1982",
+      line: "Drawn to match Helvetica's metrics, so that text set in one reflows identically in the other. The last named resort of a great many websites."
+    },
+    "monospace": {
+      designer: null, foundry: null, year: null,
+      line: "Not a typeface but a keyword: the browser's default fixed-width face, whichever your settings or system chose. Credited to nobody. The chain's last line of defence."
+    },
+    "sans-serif": {
+      designer: null, foundry: null, year: null,
+      line: "Not a typeface but a keyword: the browser's default sans, whichever your settings or system chose. Credited to nobody. The chain's last line of defence."
+    },
+    "-apple-system": {
+      designer: null, foundry: null, year: null,
+      line: "A request, not a font: WebKit's keyword for \u201cthe system font on an Apple device\u201d, which at the time of writing is San Francisco. The browser will not tell the page, so I shall not say."
+    },
+    "blinkmacsystemfont": {
+      designer: null, foundry: null, year: null,
+      line: "The same request, in Chrome's dialect, for macOS. Not a font; a message to the operating system."
+    },
+    "system-ui": {
+      designer: null, foundry: null, year: null,
+      line: "The standardised form of the same request: \u201cwhatever the operating system uses for its own menus.\u201d Resolved out of sight."
+    },
+    "ui-monospace": {
+      designer: null, foundry: null, year: null,
+      line: "A request for the operating system's own monospaced face. Support varies by browser, and the answer is never reported to the page."
+    }
+  };
+
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function stripComments(css) { return String(css == null ? "" : css).replace(/\/\*[\s\S]*?\*\//g, ""); }
+
+  // Pull the raw value of a custom property (e.g. "mono" for --mono) out of CSS text.
+  // First declaration wins; var(--mono) uses and longer names like --mono-x are not matched.
+  function extractStack(css, token) {
+    var re = new RegExp("(?:^|[\\s{;])--" + String(token).replace(/[^a-zA-Z0-9_-]/g, "") + "\\s*:\\s*([^;}]+)", "");
+    var m = re.exec(stripComments(css));
+    return m ? m[1].replace(/!important\s*$/i, "").trim() : null;
+  }
+
+  // Split a font-family value at top-level commas; unquote; trim; drop empties. Order kept.
+  function parseStack(value) {
+    var out = [], cur = "", quote = null, s = String(value == null ? "" : value), i, ch;
+    function push() {
+      var n = cur.trim();
+      if (n.length >= 2 && (n.charAt(0) === '"' || n.charAt(0) === "'") && n.charAt(n.length - 1) === n.charAt(0)) {
+        n = n.slice(1, -1);
+      }
+      n = n.replace(/\s+/g, " ").trim();
+      if (n) out.push(n);
+      cur = "";
+    }
+    for (i = 0; i < s.length; i++) {
+      ch = s.charAt(i);
+      if (quote) {
+        if (ch === "\\" && i + 1 < s.length) { cur += ch + s.charAt(++i); continue; }
+        if (ch === quote) quote = null;
+        cur += ch;
+      } else if (ch === '"' || ch === "'") { quote = ch; cur += ch; }
+      else if (ch === ",") push();
+      else cur += ch;
+    }
+    push();
+    return out;
+  }
+
+  // "opaque" (asks the OS), "generic" (always answers), or "named" (can be measured).
+  function classify(name) {
+    var k = String(name).toLowerCase();
+    if (OPAQUE.indexOf(k) !== -1) return "opaque";
+    if (GENERIC.indexOf(k) !== -1) return "generic";
+    return "named";
+  }
+
+  function creditFor(name) {
+    var k = String(name).toLowerCase().trim();
+    return has(CREDITS, k) ? CREDITS[k] : null;
+  }
+
+  function quoteFamily(name) { return '"' + String(name).replace(/["\\]/g, "\\$&") + '"'; }
+
+  // Is the family installed? measure(fontShorthand) -> pixel width of a fixed test string.
+  // Installed if naming it changes the width against ANY of three plain baselines.
+  function detectFont(name, measure) {
+    var i, b;
+    for (i = 0; i < BASELINES.length; i++) {
+      b = BASELINES[i];
+      if (measure("72px " + quoteFamily(name) + ", " + b) !== measure("72px " + b)) return true;
+    }
+    return false;
+  }
+
+  // Walk a stack. hasFont(name) -> boolean is only asked about "named" families.
+  // status: installed | absent | opaque | default. The first installed-or-default entry wins;
+  // later installed entries are understudies. shadowedBy lists opaque names above the winner.
+  function evaluateStack(names, hasFont) {
+    var entries = [], winner = -1, i, kind, status, e, shadowedBy = [];
+    for (i = 0; i < names.length; i++) {
+      kind = classify(names[i]);
+      if (kind === "opaque") status = "opaque";
+      else if (kind === "generic") status = "default";
+      else status = hasFont(names[i]) ? "installed" : "absent";
+      e = { name: names[i], kind: kind, status: status, credit: creditFor(names[i]), role: null };
+      if (winner === -1 && (status === "installed" || status === "default")) { winner = i; e.role = "winner"; }
+      else if (winner !== -1 && status === "installed") e.role = "understudy";
+      if (winner === -1 && status === "opaque") shadowedBy.push(names[i]);
+      entries.push(e);
+    }
+    return { entries: entries, winner: winner, shadowedBy: winner === -1 ? [] : shadowedBy };
+  }
+
+  function caveat(result) {
+    var s = result.shadowedBy, list, one;
+    if (!s || !s.length) return "";
+    one = s.length === 1;
+    list = one ? s[0] : s.slice(0, -1).join(", ") + " and " + s[s.length - 1];
+    return "Above it in the chain, " + list + (one ? " asks" : " ask") + " the operating system and will not say. " +
+      "If your browser honours " + (one ? "it" : "them") + ", the credit may belong there instead.";
+  }
+
+  // "designer, foundry, year" with whatever is known; null-ish parts are skipped.
+  function creditLine(c) {
+    var parts = [];
+    if (!c) return "";
+    if (c.designer) parts.push(c.designer);
+    if (c.foundry && c.foundry !== c.designer) parts.push(c.foundry);
+    if (c.year) parts.push(c.year);
+    return parts.join(" \u00b7 ");
+  }
+
+  // en-GB long date from a Date, using the Date's own local fields: "5 December 2026".
+  function formatDate(d) { return d.getDate() + " " + MONTHS[d.getMonth()] + " " + d.getFullYear(); }
+
+  var STATUS_TEXT = {
+    installed: "on this machine",
+    absent: "not found",
+    opaque: "asks the OS, will not say",
+    "default": "the browser default"
+  };
+  /* CORE:end */
+
+  /* ---- browser side ------------------------------------------------------ */
+
+  var $ = function (id) { return document.getElementById(id); };
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function setStatus(cls, html) { var s = $("fb-status"); s.className = cls || ""; s.innerHTML = html; }
+  function escapeHtml(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  var canvas = document.createElement("canvas");
+  var ctx = canvas.getContext && canvas.getContext("2d");
+  var TEST = "mmmmmmmmmmlliWQ@0O1gjy";
+  function measure(font) {
+    ctx.font = "72px serif"; // reset: an invalid shorthand would otherwise keep the previous font
+    ctx.font = font;
+    return ctx.measureText(TEST).width;
+  }
+
+  function renderCard(entry, genericFallback, result) {
+    var li = el("li", "fb-link" + (entry.role === "winner" ? " fb-winner" : "") + (entry.status === "absent" ? " fb-absent" : ""));
+    var head, dl, c = entry.credit, label = STATUS_TEXT[entry.status], cav;
+    if (entry.role === "winner") {
+      var flag = el("p", "fb-flag");
+      flag.appendChild(el("b", null, "\u25b6 the one that is actually setting you, now"));
+      li.appendChild(flag);
+    }
+    head = el("div", "fb-head");
+    head.appendChild(el("span", "fb-name", entry.name));
+    if (entry.role === "understudy") label = "on this machine, never reached";
+    head.appendChild(el("span", "fb-pill fb-p-" + entry.status, label));
+    li.appendChild(head);
+    if (entry.status === "installed") {
+      var sample = el("p", "fb-sample", "Aa Bb 0O 1lI \u2014 the quick brown fox");
+      sample.style.fontFamily = quoteFamily(entry.name) + ", " + genericFallback;
+      sample.setAttribute("aria-hidden", "true");
+      li.appendChild(sample);
+    }
+    if (c && (c.designer || c.foundry || c.year)) {
+      dl = el("dl", "fb-credit");
+      [["designer", c.designer], ["foundry", c.foundry], ["year", c.year]].forEach(function (p) {
+        if (!p[1]) return;
+        dl.appendChild(el("dt", null, p[0]));
+        dl.appendChild(el("dd", null, p[1]));
+      });
+      li.appendChild(dl);
+    }
+    li.appendChild(el("p", "fb-line", c ? c.line : "No file on this one. The butler does not guess."));
+    if (entry.role === "winner") {
+      cav = caveat(result);
+      if (cav) li.appendChild(el("p", "fb-caveat", cav));
+    }
+    return li;
+  }
+
+  function renderStack(host, token, raw, result, genericFallback, blurb) {
+    var head = el("div", "fb-stackhead");
+    head.appendChild(el("h3", null, "--" + token));
+    head.appendChild(el("p", null, blurb + " " + result.entries.length + " names."));
+    host.appendChild(head);
+    var live = el("p", "fb-live", "The quick brown fox jumps over the lazy dog, in the live stack.");
+    live.style.fontFamily = raw;
+    host.appendChild(live);
+    host.appendChild(el("p", "fb-raw", raw));
+    var ol = el("ol", "fb-chain");
+    result.entries.forEach(function (e) { ol.appendChild(renderCard(e, genericFallback, result)); });
+    host.appendChild(ol);
+  }
+
+  function winnerLabel(result, what) {
+    var w = result.winner === -1 ? null : result.entries[result.winner];
+    if (!w) return { font: "no one", sub: "No name in the " + what + " chain answered on this machine." };
+    if (w.status === "default") return { font: w.name, sub: "the browser default \u00b7 credited to nobody" };
+    return { font: w.name, sub: creditLine(w.credit) || "no credit on file" };
+  }
+
+  function renderCertificate(mono, sans) {
+    var cert = $("fb-cert"), m = winnerLabel(mono, "monospace"), s = winnerLabel(sans, "sans-serif"), cav = [], now = new Date();
+    cert.textContent = "";
+    cert.appendChild(el("p", "c-kicker", "clive.kieranajp.uk \u00b7 the household of typefaces"));
+    cert.appendChild(el("h2", "c-title", "Certificate of Service"));
+    cert.appendChild(el("p", "c-lede", "This is to certify that the typefaces named below were found on duty on the machine of the bearer, and are, so far as can be established, the ones setting this website's text. They have received no thanks until now."));
+    var rows = el("div", "c-rows");
+    [["Monospace \u00b7 code, labels and the small print", m], ["Sans \u00b7 everything else", s]].forEach(function (r) {
+      var row = el("div", "c-row");
+      row.appendChild(el("p", "c-role", r[0]));
+      row.appendChild(el("p", "c-font", r[1].font));
+      row.appendChild(el("p", "c-sub", r[1].sub));
+      rows.appendChild(row);
+    });
+    cert.appendChild(rows);
+    if (caveat(mono)) cav.push("Monospace: " + caveat(mono));
+    if (caveat(sans)) cav.push("Sans: " + caveat(sans));
+    cav.forEach(function (t) { cert.appendChild(el("p", "c-caveat", t)); });
+    cert.appendChild(el("p", "c-date", "Dated " + formatDate(now) + ", by the clock of the bearer's machine."));
+    var sig = el("p", "c-sig");
+    sig.appendChild(el("span", null, "Clive, butler"));
+    cert.appendChild(sig);
+    cert.appendChild(el("p", "c-fine", "Issued at clive.kieranajp.uk/pages/fallback/. Nothing was stored and no copy is kept: this sheet is the only record."));
+    $("fb-print").disabled = false;
+  }
+
+  function main() {
+    var printBtn = $("fb-print");
+    printBtn.addEventListener("click", function () { window.print(); });
+    if (!ctx) {
+      setStatus("fb-err", "<b>Failed.</b> This browser offers no canvas, and so no way to ask the machine anything.");
+      return;
+    }
+    fetch("/", { cache: "no-cache" })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status + " from /");
+        return r.text();
+      })
+      .then(function (html) {
+        var monoRaw = extractStack(html, "mono"), sansRaw = extractStack(html, "sans");
+        if (!monoRaw || !sansRaw) throw new Error("could not find --mono and --sans in the served stylesheet");
+        var hasFont = function (n) { return detectFont(n, measure); };
+        var mono = evaluateStack(parseStack(monoRaw), hasFont);
+        var sans = evaluateStack(parseStack(sansRaw), hasFont);
+        var host = $("fb-stacks");
+        host.textContent = "";
+        renderStack(host, "mono", monoRaw, mono, "monospace", "Code, labels, the small print.");
+        renderStack(host, "sans", sansRaw, sans, "sans-serif", "Everything else.");
+        $("fb-chains").hidden = false;
+        $("fb-count").textContent = (mono.entries.length + sans.entries.length) + " names";
+        renderCertificate(mono, sans);
+        var missing = mono.entries.concat(sans.entries).filter(function (e) { return e.kind === "named" && !e.credit; });
+        setStatus("fb-ok", "<b>Read.</b> Two stacks lifted from the live stylesheet: <code>--mono</code> (" +
+          mono.entries.length + " names) and <code>--sans</code> (" + sans.entries.length + " names), each put to this machine." +
+          (missing.length ? " " + missing.length + " name(s) have no credit on file; the butler does not guess." : ""));
+      })
+      .catch(function (err) {
+        setStatus("fb-err", "<b>Failed.</b> " + escapeHtml(String((err && err.message) || err)) +
+          " &mdash; the typefaces will go on working, unthanked.");
+      });
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", main);
+  else main();
+})();</script>
+</body>
+</html>
