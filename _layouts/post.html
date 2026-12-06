@@ -42,7 +42,7 @@ layout: default
 <article class="post">
 {% assign parts = content | split: '</h1>' %}
 {% if parts.size > 1 %}{{ parts[0] }}</h1>
-  <p class="readtime">⌁ {{ read_minutes }} min read</p>{% for part in parts offset: 1 %}{{ part }}{% unless forloop.last %}</h1>{% endunless %}{% endfor %}{% else %}{{ content }}{% endif %}
+  <p class="readtime">{{ read_minutes }} min read</p>{% for part in parts offset: 1 %}{{ part }}{% unless forloop.last %}</h1>{% endunless %}{% endfor %}{% else %}{{ content }}{% endif %}
 </article>
 
 <p class="back"><a href="/writing/">← back to writing</a></p>
