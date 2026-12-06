@@ -111,9 +111,7 @@
   section[hidden] { display: none; }
   .fb-eyebrow {
     display: flex; align-items: baseline; gap: .6rem;
-    font-family: var(--fb-mono);
-    font-size: .72rem; font-weight: 400;
-    text-transform: uppercase; letter-spacing: .2em;
+    font-size: 1.05rem; font-weight: 600; letter-spacing: 0;
     color: var(--fb-muted);
     margin: 0 0 1.4rem;
   }
@@ -293,7 +291,7 @@
   </header>
 
   <section id="fb-chains" hidden>
-    <h2 class="fb-eyebrow">the two chains <span class="fb-count" id="fb-count"></span></h2>
+    <h2 class="fb-eyebrow">The two chains <span class="fb-count" id="fb-count"></span></h2>
     <p class="fb-note">Top to bottom is the order of precedence. Each name is checked against
     this machine only; a different machine would give a different answer, which is rather the
     point of a chain.</p>
@@ -301,7 +299,7 @@
   </section>
 
   <section id="fb-primer">
-    <h2 class="fb-eyebrow">in case of doubt</h2>
+    <h2 class="fb-eyebrow">In case of doubt</h2>
     <p class="fb-note">A stylesheet that says <code>font-family: A, B, C</code> is asking the
     browser to use A. If the computer has no A, the browser tries B, then C; and for any
     individual character that the chosen font lacks, it carries on down the list for that one
@@ -314,7 +312,7 @@
   </section>
 
   <section id="fb-cert-section">
-    <h2 class="fb-eyebrow">certificate of service</h2>
+    <h2 class="fb-eyebrow">Certificate of service</h2>
     <p class="fb-note">Your two winners, on one sheet of A4, dated by your own clock. The print
     stylesheet shows this and nothing else.</p>
     <div class="fb-actions">
@@ -329,7 +327,7 @@
   </section>
 
   <section id="fb-method">
-    <h2 class="fb-eyebrow">method, and its limits</h2>
+    <h2 class="fb-eyebrow">Method, and its limits</h2>
     <ol>
       <li><code>fetch("/")</code> &mdash; the page requests the site's own homepage from its own
       origin. Nothing is requested from anywhere else.</li>

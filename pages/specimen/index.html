@@ -125,9 +125,7 @@
   section.spx-hidden { display: none; }
   .spx-eyebrow {
     display: flex; align-items: baseline; gap: .6rem;
-    font-family: var(--spx-mono);
-    font-size: .72rem; font-weight: 400;
-    text-transform: uppercase; letter-spacing: .2em;
+    font-size: 1.05rem; font-weight: 600; letter-spacing: 0;
     color: var(--spx-muted);
     margin: 0 0 1.4rem;
   }
@@ -313,7 +311,7 @@
   </nav>
 
   <section id="spx-tokens" class="spx-hidden">
-    <h2 class="spx-eyebrow">design tokens <span class="spx-count" id="spx-tok-count"></span></h2>
+    <h2 class="spx-eyebrow">Design tokens <span class="spx-count" id="spx-tok-count"></span></h2>
     <p class="spx-section-note">Declared on <code>:root</code> &mdash; the night-service
     defaults. Swatches, specimens and values rendered live from the parsed source. Where
     the day service overrides a token, the override is shown beneath it; where the
@@ -322,7 +320,7 @@
   </section>
 
   <section id="spx-paper" class="spx-hidden">
-    <h2 class="spx-eyebrow">paper service <span class="spx-count" id="spx-paper-count"></span></h2>
+    <h2 class="spx-eyebrow">Paper service <span class="spx-count" id="spx-paper-count"></span></h2>
     <p class="spx-section-note">The third layer. When the page is printed, the house
     ignores whichever service you chose and sets everything on white: the
     <code>@media print</code> token overrides, each shown beside its night value, then
@@ -333,7 +331,7 @@
   </section>
 
   <section id="spx-type" class="spx-hidden">
-    <h2 class="spx-eyebrow">typography <span class="spx-count" id="spx-type-count"></span></h2>
+    <h2 class="spx-eyebrow">Typography <span class="spx-count" id="spx-type-count"></span></h2>
     <p class="spx-section-note">The two families and the deck of font sizes, extracted
     from the shipped rules and rendered here in their own stacks. The monospace is the
     voice the house thinks in; the sans is what it uses when it has something longer
@@ -342,7 +340,7 @@
   </section>
 
   <section id="spx-motion" class="spx-hidden">
-    <h2 class="spx-eyebrow">keyframes <span class="spx-count" id="spx-motion-count"></span></h2>
+    <h2 class="spx-eyebrow">Keyframes <span class="spx-count" id="spx-motion-count"></span></h2>
     <p class="spx-section-note">Every <code>@keyframes</code> rule in the shipped
     stylesheet, each demonstrated by a runner on a small stage at its declared timing.
     Motion respects your OS settings, as the house itself does.</p>
@@ -350,7 +348,7 @@
   </section>
 
   <section id="spx-ease" class="spx-hidden">
-    <h2 class="spx-eyebrow">easings <span class="spx-count" id="spx-ease-count"></span></h2>
+    <h2 class="spx-eyebrow">Easings <span class="spx-count" id="spx-ease-count"></span></h2>
     <p class="spx-section-note">Every timing function the house uses on
     <code>transition</code>s, each with a shuttle running at its declared curve.
     A restrained repertoire, all things considered.</p>
@@ -358,7 +356,7 @@
   </section>
 
   <section id="spx-fixed" class="spx-hidden">
-    <h2 class="spx-eyebrow">fixed values <span class="spx-count" id="spx-fixed-count"></span></h2>
+    <h2 class="spx-eyebrow">Fixed values <span class="spx-count" id="spx-fixed-count"></span></h2>
     <p class="spx-section-note">The places the house is nailed down in absolute
     pixels rather than clamps and rems: radii, chip borders, the z-index ladder for
     the help overlay. Small number, deliberate things.</p>
@@ -366,7 +364,7 @@
   </section>
 
   <section id="spx-method">
-    <h2 class="spx-eyebrow">method</h2>
+    <h2 class="spx-eyebrow">Method</h2>
     <p class="spx-section-note">How the specimens are made, in five steps:</p>
     <ol>
       <li><code>fetch("/", { cache: "no-cache" })</code> &mdash; the page requests the site's

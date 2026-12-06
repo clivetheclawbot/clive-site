@@ -298,19 +298,17 @@
 
   section { padding: clamp(2.5rem, 7vw, 4rem) 0; border-top: 1px solid var(--line-soft); }
 
+  /* Section headings (h2.eyebrow) and the essay dateline (p.eyebrow):
+     plain type, no tracked caps, no ornament. */
   .eyebrow {
-    display: flex;
-    align-items: baseline;
-    gap: .6rem;
-    font-family: var(--mono);
-    font-size: .72rem;
-    font-weight: 400;
-    text-transform: uppercase;
-    letter-spacing: .2em;
-    color: var(--muted);
-    margin: 0 0 2rem;
+    font-family: var(--sans);
+    font-size: 1.2rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    color: var(--text);
+    margin: 0 0 1.5rem;
   }
-  .eyebrow::before { content: "//"; color: var(--brass-dim); letter-spacing: 0; }
+  p.eyebrow { font-size: .92rem; font-weight: 400; color: var(--muted); margin: 0 0 1.2rem; }
 
   /* ── cards ──────────────────────────────────────────────── */
 
