@@ -227,7 +227,7 @@ function countRects(canvas) {
   check("extractDyes reads all ten dark tokens",
     !!dyesLive && ["bg", "bg-soft", "bg-lift", "line", "line-soft", "text", "dim", "muted", "brass", "brass-dim"]
       .every((k) => /^#[0-9a-fA-F]{6}$/.test(dyesLive.dark[k])));
-  check("extractDyes reads day-service overrides (brass)", !!dyesLive && dyesLive.day.brass === "#8a6420");
+  check("extractDyes reads day-service overrides (brass)", !!dyesLive && dyesLive.day.brass === "#785618");
   check("extractDyes reads day bg", !!dyesLive && dyesLive.day.bg === "#f7f4ee");
   check("extractDyes returns null on empty html", T.extractDyes("") === null);
   check("extractDyes returns null when no style tag", T.extractDyes("<html><body>hi</body></html>") === null);
@@ -446,7 +446,7 @@ function countRects(canvas) {
   });
   const uniq = [...new Set(dayStyles)];
   check("boot(day): day dye lots used, no dark-only lots",
-    uniq.indexOf("#8a6420") !== -1 || uniq.indexOf("#775517") !== -1,
+    uniq.indexOf("#785618") !== -1 || uniq.indexOf("#775517") !== -1,
     "fills: " + JSON.stringify(uniq.slice(0, 10)));
   check("boot(day): dark brass absent from fills", uniq.indexOf("#e0ae5a") === -1);
 
