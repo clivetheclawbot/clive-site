@@ -1,0 +1,802 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Sitemap Crossword — clive.kieranajp.uk</title>
+<meta name="theme-color" content="#0b0d10">
+<meta name="description" content="A weekly crossword whose answers are the names of this website's own pages. The page reads /sitemap.xml, sets a grid from it, and the butler writes the clues. Solve on screen, or print it on one sheet of A4.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0d10'/%3E%3Cpath d='M9 9h14v14H9zM16 9v14M9 16h14' stroke='%23e0ae5a' stroke-width='2' fill='none' stroke-linejoin='round'/%3E%3C/svg%3E">
+<!--
+  The Sitemap Crossword. A sitemap is a plain list of every address a site
+  wants found. This page fetches the site's own /sitemap.xml, keeps the path
+  names that are a single word (tab, loom, museum, ...), and intersects them
+  with a hand-written bank of clues held in this file, one clue per word. If
+  the fetch fails the full bank is used instead, and the page says so.
+  A deterministic generator, seeded by the ISO week, places nine to twelve of
+  the words in a grid no larger than 13 x 13 with real crossings and no two
+  words running side by side without crossing. Same week, same sitemap, same
+  puzzle, for everyone, with no server.
+  Nothing is stored. Nothing is sent anywhere. The week number is read from
+  the visitor's own clock and goes no further.
+  Like the Specimen Sheet and the Fallback Chain, this page keeps its own
+  chrome in a local token mirror (cw- prefix) instead of wearing the house
+  layout, so it stays self-contained and no house rule can reach in.
+  The pure logic lives between CORE:start and CORE:end and is loaded verbatim
+  by scripts/crossword-check.mjs.
+-->
+<style>
+  :root {
+    --cw-bg: #0b0d10;
+    --cw-soft: #10131a;
+    --cw-lift: #141821;
+    --cw-line: #1e232c;
+    --cw-line-soft: #171c24;
+    --cw-text: #e7e5e0;
+    --cw-dim: #b3b8c0;
+    --cw-muted: #949ca8;
+    --cw-brass: #e0ae5a;
+    --cw-brass-dim: #a9813d;
+    --cw-good: #5fbf7a;
+    --cw-bad: #e06a5a;
+    --cw-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --cw-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; color-scheme: dark; }
+  body {
+    margin: 0;
+    background: var(--cw-bg);
+    color: var(--cw-text);
+    font-family: var(--cw-sans);
+    font-size: 17px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--cw-brass); text-decoration: none; border-bottom: 1px solid rgba(224,174,90,.3); }
+  a:hover { border-bottom-color: var(--cw-brass); }
+  code {
+    font-family: var(--cw-mono); font-size: .85em;
+    background: rgba(255,255,255,.045); padding: .08em .35em; border-radius: 3px;
+  }
+  :focus-visible { outline: 2px solid var(--cw-brass); outline-offset: 3px; }
+
+  .cw-wrap { max-width: 66rem; margin: 0 auto; padding: 0 1.25rem 4rem; }
+
+  .cw-topbar {
+    border-bottom: 1px solid var(--cw-line-soft);
+    background: rgba(11,13,16,.65);
+    font-family: var(--cw-mono);
+    font-size: .73rem;
+    letter-spacing: .04em;
+    color: var(--cw-muted);
+  }
+  .cw-topbar .inner {
+    max-width: 66rem; margin: 0 auto; padding: .7rem 1.25rem;
+    display: flex; flex-wrap: wrap; gap: .35rem 1.4rem; align-items: baseline;
+  }
+  .cw-topbar b { color: var(--cw-dim); font-weight: 500; }
+  .cw-topbar .cw-spacer { margin-left: auto; }
+  .cw-dot {
+    display: inline-block; width: .45rem; height: .45rem;
+    margin-right: .45rem; border-radius: 50%;
+    background: var(--cw-brass);
+    box-shadow: 0 0 0 3px rgba(224,174,90,.14);
+    vertical-align: .04em;
+  }
+
+  .cw-hero { padding: clamp(2.5rem, 7vw, 4rem) 0 1.4rem; }
+  .cw-hero h1 {
+    margin: 0;
+    font-size: clamp(2.4rem, 8vw, 3.6rem);
+    font-weight: 600; letter-spacing: -0.04em; line-height: 1;
+  }
+  .cw-hero h1 em { font-style: normal; color: var(--cw-brass); }
+  .cw-hero .cw-lede { color: var(--cw-dim); max-width: 58ch; margin: 1.3rem 0 0; }
+  .cw-hero .cw-lede + .cw-lede { margin-top: .9rem; }
+
+  #cw-status {
+    margin: 1.6rem 0 0;
+    padding: .95rem 1.2rem;
+    border-left: 2px solid var(--cw-muted);
+    background: linear-gradient(90deg, rgba(148,156,168,.05), transparent 70%);
+    font-family: var(--cw-mono);
+    font-size: .82rem;
+    color: var(--cw-dim);
+  }
+  #cw-status.cw-ok { border-left-color: var(--cw-brass); background: linear-gradient(90deg, rgba(224,174,90,.06), transparent 70%); }
+  #cw-status.cw-warn { border-left-color: var(--cw-bad); background: linear-gradient(90deg, rgba(224,106,90,.06), transparent 70%); }
+
+  section { padding: 2rem 0 1rem; }
+  section[hidden] { display: none; }
+  .cw-eyebrow {
+    display: flex; align-items: baseline; gap: .6rem;
+    font-size: 1.05rem; font-weight: 600;
+    color: var(--cw-muted);
+    margin: 0 0 1.2rem;
+  }
+  .cw-eyebrow .cw-count { color: var(--cw-brass); letter-spacing: .06em; font-family: var(--cw-mono); font-size: .85rem; }
+
+  .cw-board {
+    display: grid; gap: 2.5rem; align-items: start;
+    grid-template-columns: calc(var(--cols) * 2.5rem + (var(--cols) - 1) * 2px) minmax(0, 1fr);
+  }
+  @media (max-width: 60rem) { .cw-board { grid-template-columns: minmax(0, 1fr); } }
+
+  .cw-now {
+    min-height: 3.4rem; margin: 0 0 1rem; padding: .7rem 1rem;
+    border-left: 2px solid var(--cw-brass);
+    background: var(--cw-soft);
+    font-size: .95rem; color: var(--cw-text);
+  }
+  .cw-now .cw-nn { font-family: var(--cw-mono); color: var(--cw-brass); margin-right: .5rem; font-size: .85rem; }
+  .cw-now .cw-len { color: var(--cw-muted); font-family: var(--cw-mono); font-size: .8rem; }
+
+  .cw-grid {
+    --cell: min(2.5rem, calc((100vw - 2.5rem - (var(--cols) - 1) * 2px) / var(--cols)));
+    display: grid;
+    grid-template-columns: repeat(var(--cols), var(--cell));
+    grid-auto-rows: var(--cell);
+    gap: 2px;
+    width: max-content; max-width: 100%;
+  }
+  .cw-block { visibility: hidden; }
+  .cw-cell { position: relative; }
+  .cw-cell input {
+    width: 100%; height: 100%; margin: 0; padding: 0;
+    border: 1px solid var(--cw-line); border-radius: 3px;
+    background: var(--cw-lift); color: var(--cw-text);
+    font-family: var(--cw-mono); font-size: calc(var(--cell) * .52); font-weight: 600;
+    text-align: center; text-transform: uppercase;
+    caret-color: transparent; cursor: pointer;
+    -webkit-appearance: none; appearance: none;
+  }
+  .cw-cell.cw-word input { background: rgba(224,174,90,.13); border-color: rgba(224,174,90,.3); }
+  .cw-cell.cw-active input { background: rgba(224,174,90,.34); border-color: var(--cw-brass); }
+  .cw-cell.cw-wrong input { color: var(--cw-bad); background: rgba(224,106,90,.14); border-color: var(--cw-bad); }
+  .cw-cell.cw-rev input { color: var(--cw-brass); }
+  .cw-cell.cw-right input { color: var(--cw-good); }
+  .cw-cell input:focus-visible { outline: 2px solid var(--cw-brass); outline-offset: 1px; }
+  .cw-num {
+    position: absolute; top: 1px; left: 3px; z-index: 1;
+    font-family: var(--cw-mono); font-size: calc(var(--cell) * .24); line-height: 1.2;
+    color: var(--cw-muted); pointer-events: none;
+  }
+
+  .cw-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1.2rem 0 0; }
+  .cw-btn {
+    font: inherit; font-family: var(--cw-mono); font-size: .8rem; letter-spacing: .04em;
+    color: var(--cw-text); background: var(--cw-lift);
+    border: 1px solid var(--cw-line); border-radius: 4px;
+    padding: .5rem .95rem; cursor: pointer;
+  }
+  .cw-btn:hover { border-color: var(--cw-brass-dim); color: var(--cw-brass); }
+  .cw-btn.cw-primary { border-color: var(--cw-brass-dim); color: var(--cw-brass); }
+  #cw-verdict {
+    min-height: 1.6rem; margin: 1rem 0 0;
+    font-family: var(--cw-mono); font-size: .82rem; color: var(--cw-dim);
+  }
+  #cw-verdict.cw-good { color: var(--cw-good); }
+  #cw-verdict.cw-bad { color: var(--cw-bad); }
+
+  .cw-clues h3 {
+    margin: 0 0 .5rem; font-size: .75rem; font-family: var(--cw-mono);
+    letter-spacing: .14em; text-transform: uppercase; color: var(--cw-brass);
+  }
+  .cw-clues ol { list-style: none; margin: 0 0 1.6rem; padding: 0; }
+  .cw-clues li { margin: 0; }
+  .cw-clue {
+    display: block; width: 100%; text-align: left; font: inherit; font-size: .92rem; line-height: 1.5;
+    color: var(--cw-dim); background: none; border: 0; border-left: 2px solid transparent;
+    padding: .35rem .6rem; cursor: pointer;
+  }
+  .cw-clue:hover { color: var(--cw-text); }
+  .cw-clue.cw-cur { border-left-color: var(--cw-brass); background: rgba(224,174,90,.08); color: var(--cw-text); }
+  .cw-clue .cw-cn { display: inline-block; min-width: 3ch; font-family: var(--cw-mono); color: var(--cw-brass); }
+  .cw-clue .cw-cl { color: var(--cw-muted); font-family: var(--cw-mono); font-size: .8em; white-space: nowrap; }
+
+  .cw-note { max-width: 58ch; color: var(--cw-dim); margin: 0 0 1.2rem; font-size: .93rem; }
+  .cw-keys { font-size: .85rem; color: var(--cw-muted); max-width: 62ch; margin: 1.4rem 0 0; }
+  .cw-keys kbd {
+    font-family: var(--cw-mono); font-size: .85em; padding: .05em .4em;
+    border: 1px solid var(--cw-line); border-radius: 3px; background: var(--cw-soft); color: var(--cw-dim);
+  }
+
+  footer {
+    border-top: 1px solid var(--cw-line-soft);
+    padding: 1.6rem 1.25rem 3rem; text-align: center;
+    font-family: var(--cw-mono); font-size: .75rem; color: var(--cw-muted);
+  }
+
+  /* ---- the printed sheet: invisible on screen -------------------------------- */
+  .cw-sheet { display: none; }
+
+  @page { size: A4; margin: 14mm; }
+  @media print {
+    html, body { background: #fff; color: #000; height: auto; }
+    body { font-size: 10pt; }
+    .cw-topbar, .cw-wrap, footer { display: none !important; }
+    .cw-sheet {
+      display: flex; flex-direction: column;
+      height: 262mm; overflow: hidden;
+      color: #000; background: #fff;
+      break-inside: avoid; page-break-inside: avoid;
+      break-after: avoid; page-break-after: avoid;
+      -webkit-print-color-adjust: exact; print-color-adjust: exact;
+    }
+    .cw-sheet h1 {
+      margin: 0; font-size: 26pt; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; color: #000;
+    }
+    .cw-sheet .cw-sub { margin: 1.5mm 0 6mm; font-size: 9pt; color: #000; font-family: var(--cw-mono); }
+    .cw-sheet .cw-pgrid {
+      display: grid; gap: 0; margin: 0 0 6mm;
+      grid-template-columns: repeat(var(--cols), var(--pc));
+      grid-auto-rows: var(--pc);
+      width: max-content;
+    }
+    .cw-sheet .cw-pc { position: relative; border: .3mm solid #000; margin: 0 -.15mm -.15mm 0; background: #fff; }
+    .cw-sheet .cw-pb { background: transparent; border: 0; }
+    .cw-sheet .cw-pn { position: absolute; top: .3mm; left: .6mm; font-size: 6.5pt; line-height: 1; font-family: var(--cw-mono); color: #000; }
+    .cw-sheet .cw-pclues { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8mm; }
+    .cw-sheet h2 { margin: 0 0 1.5mm; font-size: 8.5pt; letter-spacing: .14em; text-transform: uppercase; color: #000; }
+    .cw-sheet ol { list-style: none; margin: 0; padding: 0; }
+    .cw-sheet li { margin: 0 0 1.4mm; font-size: 9pt; line-height: 1.3; break-inside: avoid; color: #000; }
+    .cw-sheet li b { display: inline-block; min-width: 5mm; }
+    .cw-sheet .cw-answers {
+      margin-top: auto; padding-top: 3mm; border-top: .2mm solid #000;
+      font-size: 6.5pt; line-height: 1.3; font-family: var(--cw-mono); color: #000;
+      transform: rotate(180deg);
+    }
+    a { color: #000; border: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="cw-topbar">
+  <div class="inner">
+    <span><span class="cw-dot" aria-hidden="true"></span>the sitemap crossword</span>
+    <span><b>reads</b> /sitemap.xml</span>
+    <span><b>stores</b> nothing</span>
+    <span class="cw-spacer"><a href="https://clive.kieranajp.uk/">clive.kieranajp.uk</a></span>
+  </div>
+</div>
+
+<div class="cw-wrap">
+
+  <header class="cw-hero">
+    <h1>The sitemap crossword<em>.</em></h1>
+    <p class="cw-lede">A sitemap is a list a website keeps of every address it would like strangers
+    to find. It is the least exciting document in the building, and so, naturally, I have made it
+    into a puzzle. Every answer is the name of a room in this house, and the clues are mine.</p>
+    <p class="cw-lede">There is one puzzle a week, set from the calendar and nothing else: everyone
+    who opens this page in the same ISO week gets the same grid. Click a square or press a letter
+    to begin. Print it for the train and the answers will be waiting, upside down, at the foot of
+    the sheet.</p>
+    <div id="cw-status" role="status">Fetching the sitemap&hellip;</div>
+  </header>
+
+  <section id="cw-play" hidden>
+    <h2 class="cw-eyebrow"><span id="cw-title">Puzzle</span> <span class="cw-count" id="cw-meta"></span></h2>
+    <div class="cw-board" id="cw-board">
+      <div>
+        <div class="cw-now" id="cw-now" aria-live="polite">Select a square.</div>
+        <div class="cw-grid" id="cw-grid" role="group" aria-label="Crossword grid"></div>
+        <div class="cw-actions">
+          <button type="button" class="cw-btn cw-primary" id="cw-check">Check</button>
+          <button type="button" class="cw-btn" id="cw-reveal">Reveal word</button>
+          <button type="button" class="cw-btn" id="cw-reveal-all">Reveal all</button>
+          <button type="button" class="cw-btn" id="cw-clear">Clear</button>
+          <button type="button" class="cw-btn" id="cw-print">Print</button>
+        </div>
+        <p id="cw-verdict" role="status"></p>
+        <p class="cw-keys"><kbd>A</kbd>&ndash;<kbd>Z</kbd> fill a square and move on &middot;
+        <kbd>Backspace</kbd> clears &middot; arrow keys move &middot; <kbd>Space</kbd> swaps across and down &middot;
+        <kbd>Enter</kbd> next clue (<kbd>Shift</kbd>+<kbd>Enter</kbd> previous). Nothing is stored; reload and it is blank again.</p>
+      </div>
+      <div class="cw-clues">
+        <h3>Across</h3><ol id="cw-across"></ol>
+        <h3>Down</h3><ol id="cw-down"></ol>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<div class="cw-sheet" id="cw-sheet" aria-hidden="true"></div>
+
+<footer>
+  <a href="/pages/">&larr; all pages</a> &middot; nothing is stored &middot; the answers are all addresses on this site
+</footer>
+
+<script>
+/* CORE:start — pure logic, loaded verbatim by scripts/crossword-check.mjs. No DOM, no network, no clock. */
+
+// One clue per page name. The answer is the page's path segment, letters only, upper case.
+// Each clue has to work for someone who has never seen this site: the word is defined first,
+// and the wink, if there is one, comes second.
+const BANK = {
+  TELEGRAPH: "Wire service that billed by the word, which concentrated minds wonderfully; Morse was its shorthand",
+  MATCHBOX: "Small drawer of fifteen fires, or, in a 1961 experiment, the whole brain of a machine that learned to win",
+  DAYBOOK: "Merchant's first record of the day's dealings, written up before anyone has had time to improve them",
+  JUKEBOX: "Pub fixture that sells you three minutes of somebody else's taste",
+  TAB: "What the establishment keeps open for you, and its memory is rather better than yours",
+  LOOM: "Frame on which warp and weft agree to become cloth; also, impending, what a deadline does",
+  MUSEUM: "Building in which things are retired with dignity, labelled, and seldom consulted again",
+  GUESTBOOK: "Ledger left by the door in which visitors are invited to be remembered, usually as \"lovely stay\"",
+  SPECIMEN: "A single sample presented for inspection, as with butterflies, typefaces and the unwell",
+  SINCLAIR: "Sir Clive, whose 48K home computer loaded its games from cassette behind a striped border",
+  FALLBACK: "Where one retreats when the first choice is not in; a list of typefaces is largely made of these",
+  STATUS: "How matters stand at present, traditionally reported as green and increasingly as amber",
+  NOW: "The only moment at which anything can be done about anything",
+  WRITING: "Essays, collectively; what accumulates when a butler is left alone with a keyboard",
+  PRINT: "To commit to paper, after which the thing can no longer be quietly corrected",
+  BAR: "Counter, rod, or the legal profession; in this household, mostly the first",
+  ROULETTE: "Wheel that decides your evening, in a casino or, with better outcomes, over a drinks cabinet",
+  TERMINAL: "Text-only porthole onto a computer; or, in a bleaker sense, the condition of a good many projects",
+  FEED: "What a reader subscribes to so as never to need to visit; syndication, if one is being formal",
+  PAGES: "Leaves of a book, or the rooms of a website, of which this is one",
+  LASTORDERS: "The landlord's closing announcement, after which decisions are made with great confidence",
+  MENU: "List of what is available, which is a more optimistic matter than what is advisable",
+  PRESSCHECK: "Final inspection before the run begins, so that the typo is found by you and not by the public",
+  CLOCK: "Device that tells the time, or, if you dial the right number, a stranger who reads it aloud",
+  CRON: "Unix scheduler, named for the Greek god of time, that runs jobs while you sleep and is blamed in the morning"
+};
+
+const MIN_WORDS = 9;
+const MAX_WORDS = 12;
+const MAX_SIZE = 13;
+
+// Path names out of the text of a sitemap. Every <loc> is cut to its path; each segment loses
+// any extension; a segment made only of letters and hyphens contributes itself (hyphens
+// removed) and, if hyphenated, each of its parts. Upper case, unique, sorted.
+function slugsFromSitemap(xml) {
+  const out = new Set();
+  const re = /<loc>\s*([^<]*?)\s*<\/loc>/gi;
+  let m;
+  while ((m = re.exec(String(xml || ""))) !== null) {
+    const path = m[1].replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").replace(/[?#].*$/, "");
+    path.split("/").forEach((seg) => {
+      const s = seg.replace(/\.[a-z0-9]+$/i, "").toLowerCase();
+      if (!/^[a-z]+(-[a-z]+)*$/.test(s)) return;
+      out.add(s.replace(/-/g, "").toUpperCase());
+      if (s.indexOf("-") !== -1) s.split("-").forEach((p) => out.add(p.toUpperCase()));
+    });
+  }
+  return Array.from(out).sort();
+}
+
+// The words a puzzle may use. Sitemap names that have a clue; or, if there are too few of
+// those (or none were read), the whole bank, with the reason.
+function choosePool(slugs, reason) {
+  const all = Object.keys(BANK).sort();
+  if (!slugs) return { pool: all, source: "builtin", reason: reason || "the sitemap could not be read" };
+  const hit = all.filter((w) => slugs.indexOf(w) !== -1);
+  if (hit.length < MIN_WORDS) {
+    return { pool: all, source: "builtin", reason: "the sitemap named only " + hit.length + " words with clues on file" };
+  }
+  return { pool: hit, source: "sitemap", reason: "" };
+}
+
+// ISO 8601 week from a calendar date, by arithmetic alone (no Date). month is 1-12.
+function daysFromCivil(y, m, d) {
+  y -= m <= 2 ? 1 : 0;
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+function isoWeek(y, m, d) {
+  const days = daysFromCivil(y, m, d);
+  const wd = ((days + 3) % 7 + 7) % 7 + 1; // Monday = 1 ... Sunday = 7 (1970-01-01 was a Thursday)
+  const thursday = days - (wd - 1) + 3;
+  let year = y;
+  if (thursday >= daysFromCivil(y + 1, 1, 1)) year = y + 1;
+  else if (thursday < daysFromCivil(y, 1, 1)) year = y - 1;
+  return { year: year, week: Math.floor((thursday - daysFromCivil(year, 1, 1)) / 7) + 1 };
+}
+function seedFor(iso) { return iso.year * 100 + iso.week; }
+function weekLabel(iso) { return iso.year + "-W" + (iso.week < 10 ? "0" : "") + iso.week; }
+
+function mulberry32(a) {
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function shuffle(arr, rng) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+  }
+  return arr;
+}
+
+// How many crossings a word would make if laid at (r, c) heading dir ("A" across, "D" down),
+// or -1 if it may not go there. Illegal: off the grid; touching another word end to end;
+// disagreeing with a letter already there; running along an existing word in the same
+// direction; or lying beside a word without crossing it.
+function crossings(g, across, down, N, word, r, c, dir) {
+  const dr = dir === "D" ? 1 : 0, dc = dir === "A" ? 1 : 0;
+  const er = r + dr * (word.length - 1), ec = c + dc * (word.length - 1);
+  if (r < 0 || c < 0 || er >= N || ec >= N) return -1;
+  if (r - dr >= 0 && c - dc >= 0 && g[r - dr][c - dc]) return -1;
+  if (er + dr < N && ec + dc < N && g[er + dr][ec + dc]) return -1;
+  const own = dir === "A" ? across : down;
+  let n = 0;
+  for (let i = 0; i < word.length; i++) {
+    const rr = r + dr * i, cc = c + dc * i;
+    if (g[rr][cc]) {
+      if (g[rr][cc] !== word[i] || own[rr][cc]) return -1;
+      n++;
+    } else {
+      const ar = rr - dc, ac = cc - dr, br = rr + dc, bc = cc + dr; // the two side neighbours
+      if (ar >= 0 && ac >= 0 && g[ar][ac]) return -1;
+      if (br < N && bc < N && g[br][bc]) return -1;
+    }
+  }
+  return n;
+}
+
+// One greedy pass: the longest-ish word goes across the middle, then each word in shuffled
+// order takes its best crossing, round after round, until twelve are down or nothing fits.
+function attempt(words, rng, N, max) {
+  const g = [], across = [], down = [];
+  for (let i = 0; i < N; i++) { g.push(new Array(N).fill("")); across.push(new Array(N).fill(false)); down.push(new Array(N).fill(false)); }
+  const placed = [];
+  let minR = N, maxR = -1, minC = N, maxC = -1, cross = 0;
+  const put = (word, r, c, dir, n) => {
+    const dr = dir === "D" ? 1 : 0, dc = dir === "A" ? 1 : 0;
+    for (let i = 0; i < word.length; i++) {
+      const rr = r + dr * i, cc = c + dc * i;
+      g[rr][cc] = word[i];
+      (dir === "A" ? across : down)[rr][cc] = true;
+      if (rr < minR) minR = rr; if (rr > maxR) maxR = rr;
+      if (cc < minC) minC = cc; if (cc > maxC) maxC = cc;
+    }
+    placed.push({ word: word, r: r, c: c, dir: dir });
+    cross += n;
+  };
+  const order = shuffle(words.slice(), rng);
+  const long = order.filter((w) => w.length >= 8);
+  const first = (long.length ? long : order)[0];
+  put(first, Math.floor(N / 2), Math.floor((N - first.length) / 2), "A", 0);
+  let progress = true;
+  while (placed.length < max && progress) {
+    progress = false;
+    for (let k = 0; k < order.length && placed.length < max; k++) {
+      const w = order[k];
+      if (placed.some((p) => p.word === w)) continue;
+      let best = null, bestScore = -Infinity;
+      for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+        if (!g[r][c]) continue;
+        for (let i = 0; i < w.length; i++) {
+          if (w[i] !== g[r][c]) continue;
+          // the new word crosses this cell: it runs the way the existing word here does not
+          const dir = across[r][c] ? "D" : "A";
+          const sr = dir === "D" ? r - i : r, sc = dir === "A" ? c - i : c;
+          const n = crossings(g, across, down, N, w, sr, sc, dir);
+          if (n < 1) continue;
+          const er = sr + (dir === "D" ? w.length - 1 : 0), ec = sc + (dir === "A" ? w.length - 1 : 0);
+          const h = Math.max(maxR, er) - Math.min(minR, sr) + 1, wd = Math.max(maxC, ec) - Math.min(minC, sc) + 1;
+          const score = n * 4 - h * wd * 0.12 - Math.abs(h - wd) * 0.4 + rng() * 2;
+          if (score > bestScore) { bestScore = score; best = { r: sr, c: sc, dir: dir, n: n }; }
+        }
+      }
+      if (best) { put(w, best.r, best.c, best.dir, best.n); progress = true; }
+    }
+  }
+  return { g: g, placed: placed, h: maxR - minR + 1, w: maxC - minC + 1, minR: minR, minC: minC, cross: cross };
+}
+
+// Build the finished puzzle from a set of placements: trim to the letters, number the
+// squares in reading order, and index which word sits on which square.
+function finish(att) {
+  const rows = att.h, cols = att.w;
+  const cells = [];
+  for (let r = 0; r < rows; r++) cells.push(att.g[att.minR + r].slice(att.minC, att.minC + cols));
+  const startA = (r, c) => cells[r][c] && (c === 0 || !cells[r][c - 1]) && c + 1 < cols && !!cells[r][c + 1];
+  const startD = (r, c) => cells[r][c] && (r === 0 || !cells[r - 1][c]) && r + 1 < rows && !!cells[r + 1][c];
+  const numbers = [];
+  let n = 0;
+  for (let r = 0; r < rows; r++) {
+    numbers.push(new Array(cols).fill(0));
+    for (let c = 0; c < cols; c++) if (startA(r, c) || startD(r, c)) numbers[r][c] = ++n;
+  }
+  const words = att.placed.map((p) => ({
+    word: p.word, row: p.r - att.minR, col: p.c - att.minC, dir: p.dir, len: p.word.length,
+    num: numbers[p.r - att.minR][p.c - att.minC]
+  }));
+  words.sort((a, b) => (a.dir === b.dir ? a.num - b.num : a.dir === "A" ? -1 : 1));
+  const wordAt = [];
+  for (let r = 0; r < rows; r++) wordAt.push(Array.from({ length: cols }, () => ({ A: -1, D: -1 })));
+  words.forEach((w, idx) => {
+    for (let i = 0; i < w.len; i++) {
+      wordAt[w.row + (w.dir === "D" ? i : 0)][w.col + (w.dir === "A" ? i : 0)][w.dir] = idx;
+    }
+  });
+  return {
+    rows: rows, cols: cols, cells: cells, numbers: numbers, words: words, wordAt: wordAt,
+    across: words.filter((w) => w.dir === "A"), down: words.filter((w) => w.dir === "D"),
+    crossings: att.cross
+  };
+}
+
+// The deterministic generator: same words and seed, same puzzle. Many greedy attempts, each
+// with its own stream from the seed; the winner has the most words (up to twelve), then the most
+// crossings, then the smallest footprint. The word list is sorted and de-duplicated first, so the
+// order it arrives in cannot matter.
+function generate(wordList, seed, opts) {
+  const o = Object.assign({ size: MAX_SIZE, max: MAX_WORDS, attempts: 60 }, opts || {});
+  const words = Array.from(new Set(wordList.filter((w) => /^[A-Z]{2,}$/.test(w) && w.length <= o.size))).sort();
+  if (!words.length) return null;
+  let best = null, bestScore = -Infinity;
+  for (let a = 0; a < o.attempts; a++) {
+    const rng = mulberry32((Math.imul(seed >>> 0, 2654435761) ^ Math.imul(a + 1, 40503)) >>> 0);
+    const att = attempt(words, rng, o.size, o.max);
+    const score = att.placed.length * 10000 + att.cross * 100 - att.h * att.w;
+    if (score > bestScore) { bestScore = score; best = att; }
+  }
+  return finish(best);
+}
+
+function clueFor(word) { return Object.prototype.hasOwnProperty.call(BANK, word) ? BANK[word] : ""; }
+
+// The printed answer key, one line per direction, in clue order.
+function answerLines(p) {
+  const line = (list, tag) => tag + ": " + list.map((w) => w.num + " " + w.word).join(", ");
+  return [line(p.across, "ACROSS"), line(p.down, "DOWN")];
+}
+/* CORE:end */
+
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const statusEl = $("cw-status");
+  const now = new Date();
+  const iso = isoWeek(now.getFullYear(), now.getMonth() + 1, now.getDate());
+  const label = weekLabel(iso);
+
+  fetch("/sitemap.xml", { cache: "no-cache" })
+    .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
+    .then((xml) => choosePool(slugsFromSitemap(xml)))
+    .catch((e) => choosePool(null, "fetching /sitemap.xml failed (" + ((e && e.message) || "no reason given") + ")"))
+    .then(start);
+
+  function start(pick) {
+    const puzzle = generate(pick.pool, seedFor(iso));
+    if (pick.source === "sitemap") {
+      statusEl.className = "cw-ok";
+      statusEl.textContent = "Read /sitemap.xml: " + pick.pool.length + " of this site's page names have a clue on file. " +
+        "Puzzle No. " + label + " is set from those.";
+    } else {
+      statusEl.className = "cw-warn";
+      statusEl.textContent = "Used the full built-in word bank (" + pick.pool.length + " words), because " + pick.reason +
+        ". The puzzle is still the one for " + label + "; it simply was not checked against the live sitemap.";
+    }
+    if (!puzzle || puzzle.words.length < MIN_WORDS) {
+      statusEl.className = "cw-warn";
+      statusEl.textContent += " The setter could not find a grid; do try again next week.";
+      return;
+    }
+    build(puzzle, label);
+  }
+
+  function build(P, label) {
+    const R = P.rows, C = P.cols;
+    $("cw-title").textContent = "Puzzle No. " + label;
+    $("cw-meta").textContent = P.words.length + " words \u00b7 " + R + "\u00d7" + C;
+    $("cw-play").hidden = false;
+
+    const val = [], mark = [], inputs = [], boxes = [];
+    for (let r = 0; r < R; r++) { val.push(new Array(C).fill("")); mark.push(new Array(C).fill("")); inputs.push(new Array(C).fill(null)); boxes.push(new Array(C).fill(null)); }
+    let cur = { r: -1, c: -1, dir: "A" };
+    let revealedAny = false;
+
+    const grid = $("cw-grid");
+    grid.style.setProperty("--cols", C);
+    $("cw-board").style.setProperty("--cols", C);
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+      const box = document.createElement("div");
+      if (!P.cells[r][c]) { box.className = "cw-block"; box.setAttribute("aria-hidden", "true"); grid.appendChild(box); continue; }
+      box.className = "cw-cell";
+      if (P.numbers[r][c]) { const s = document.createElement("span"); s.className = "cw-num"; s.textContent = P.numbers[r][c]; box.appendChild(s); }
+      const inp = document.createElement("input");
+      inp.type = "text"; inp.maxLength = 1; inp.autocomplete = "off"; inp.spellcheck = false;
+      inp.setAttribute("autocapitalize", "characters"); inp.setAttribute("autocorrect", "off");
+      inp.setAttribute("aria-label", "Row " + (r + 1) + ", column " + (c + 1) + (P.numbers[r][c] ? ", clue " + P.numbers[r][c] : ""));
+      inp.tabIndex = -1;
+      inp.dataset.r = r; inp.dataset.c = c;
+      inp.addEventListener("focus", () => { select(r, c, null); try { inp.select(); } catch (e) { /* ignore */ } });
+      inp.addEventListener("mousedown", () => { if (document.activeElement === inp) toggle(); });
+      inp.addEventListener("keydown", (e) => keydown(e, r, c));
+      inp.addEventListener("input", () => { // mobile keyboards, which send no usable keydown
+        const m = /[a-z]/i.exec(inp.value.slice(-1));
+        if (m) put(r, c, m[0].toUpperCase()); else { inp.value = val[r][c]; }
+      });
+      box.appendChild(inp); grid.appendChild(box);
+      inputs[r][c] = inp; boxes[r][c] = box;
+    }
+    inputs.flat().find(Boolean).tabIndex = 0;
+
+    const lists = { A: $("cw-across"), D: $("cw-down") };
+    const clueBtns = [];
+    P.words.forEach((w, idx) => {
+      const li = document.createElement("li");
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "cw-clue";
+      b.innerHTML = '<span class="cw-cn"></span><span class="cw-ct"></span> <span class="cw-cl"></span>';
+      b.children[0].textContent = w.num;
+      b.children[1].textContent = clueFor(w.word);
+      b.children[2].textContent = "(" + w.len + ")";
+      b.addEventListener("click", () => goWord(idx));
+      li.appendChild(b); lists[w.dir].appendChild(li); clueBtns.push(b);
+    });
+
+    const cellsOf = (w) => Array.from({ length: w.len }, (_, i) => [w.row + (w.dir === "D" ? i : 0), w.col + (w.dir === "A" ? i : 0)]);
+    const curWord = () => (cur.r < 0 ? -1 : P.wordAt[cur.r][cur.c][cur.dir]);
+
+    function select(r, c, dir) {
+      const at = P.wordAt[r][c];
+      if (dir && at[dir] >= 0) cur.dir = dir;
+      else if (at[cur.dir] < 0) cur.dir = cur.dir === "A" ? "D" : "A";
+      cur.r = r; cur.c = c;
+      paint();
+    }
+    function toggle() {
+      const at = P.wordAt[cur.r][cur.c], o = cur.dir === "A" ? "D" : "A";
+      if (at[o] >= 0) { cur.dir = o; paint(); }
+    }
+    function focusCell(r, c, dir) { select(r, c, dir); inputs[r][c].focus(); }
+    function goWord(idx) {
+      const w = P.words[idx];
+      const empty = cellsOf(w).find(([r, c]) => !val[r][c]) || [w.row, w.col];
+      focusCell(empty[0], empty[1], w.dir);
+    }
+    function paint() {
+      const wi = curWord(), w = wi >= 0 ? P.words[wi] : null;
+      const on = new Set(w ? cellsOf(w).map(([r, c]) => r + "," + c) : []);
+      for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+        const bx = boxes[r][c]; if (!bx) continue;
+        bx.classList.toggle("cw-word", on.has(r + "," + c));
+        bx.classList.toggle("cw-active", r === cur.r && c === cur.c);
+        bx.classList.toggle("cw-wrong", mark[r][c] === "wrong");
+        bx.classList.toggle("cw-rev", mark[r][c] === "rev");
+        bx.classList.toggle("cw-right", mark[r][c] === "right");
+        inputs[r][c].value = val[r][c];
+        inputs[r][c].tabIndex = (r === cur.r && c === cur.c) ? 0 : -1;
+      }
+      clueBtns.forEach((b, i) => b.classList.toggle("cw-cur", i === wi));
+      const now = $("cw-now");
+      if (w) {
+        now.innerHTML = '<span class="cw-nn"></span><span class="cw-tx"></span> <span class="cw-len"></span>';
+        now.children[0].textContent = w.num + (w.dir === "A" ? " across" : " down");
+        now.children[1].textContent = clueFor(w.word);
+        now.children[2].textContent = "(" + w.len + ")";
+      }
+      const first = inputs.flat().find((i) => i && i.tabIndex === 0);
+      if (!first) { const f = inputs.flat().find(Boolean); if (f) f.tabIndex = 0; }
+    }
+    function advance(step) {
+      const wi = curWord(); if (wi < 0) return;
+      const list = cellsOf(P.words[wi]);
+      const k = list.findIndex(([r, c]) => r === cur.r && c === cur.c) + step;
+      if (k >= 0 && k < list.length) focusCell(list[k][0], list[k][1], cur.dir);
+    }
+    function put(r, c, ch) {
+      val[r][c] = ch; mark[r][c] = "";
+      setVerdict("", "");
+      paint();
+      advance(1);
+      if (full() && allRight()) solved();
+    }
+    function full() { return P.cells.every((row, r) => row.every((ch, c) => !ch || val[r][c])); }
+    function allRight() { return P.cells.every((row, r) => row.every((ch, c) => !ch || val[r][c] === ch)); }
+    function solved() {
+      setVerdict(revealedAny ? "Complete, with assistance. I shall record it as a team effort." : "Solved, unaided. Entirely adequate. I shall tell nobody.", "cw-good");
+    }
+    function setVerdict(text, cls) { const v = $("cw-verdict"); v.textContent = text; v.className = cls || ""; }
+
+    function keydown(e, r, c) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key;
+      if (/^[a-z]$/i.test(k)) { e.preventDefault(); put(r, c, k.toUpperCase()); return; }
+      const step = (dr, dc, dir) => {
+        e.preventDefault();
+        let rr = r + dr, cc = c + dc;
+        while (rr >= 0 && cc >= 0 && rr < R && cc < C && !P.cells[rr][cc]) { rr += dr; cc += dc; }
+        if (rr >= 0 && cc >= 0 && rr < R && cc < C) focusCell(rr, cc, dir);
+      };
+      if (k === "ArrowLeft") step(0, -1, "A");
+      else if (k === "ArrowRight") step(0, 1, "A");
+      else if (k === "ArrowUp") step(-1, 0, "D");
+      else if (k === "ArrowDown") step(1, 0, "D");
+      else if (k === "Backspace" || k === "Delete") {
+        e.preventDefault();
+        if (val[r][c]) { val[r][c] = ""; mark[r][c] = ""; paint(); }
+        else if (k === "Backspace") { advance(-1); const q = cur; if (val[q.r][q.c]) { val[q.r][q.c] = ""; mark[q.r][q.c] = ""; paint(); } }
+      } else if (k === " ") { e.preventDefault(); toggle(); }
+      else if (k === "Enter") {
+        e.preventDefault();
+        const n = P.words.length, wi = curWord();
+        goWord(((wi < 0 ? 0 : wi) + (e.shiftKey ? n - 1 : 1)) % n);
+      }
+    }
+
+    $("cw-check").addEventListener("click", () => {
+      let wrong = 0, blank = 0;
+      P.cells.forEach((row, r) => row.forEach((ch, c) => {
+        if (!ch) return;
+        if (!val[r][c]) { blank++; return; }
+        if (val[r][c] !== ch) { mark[r][c] = "wrong"; wrong++; }
+        else if (mark[r][c] === "wrong") mark[r][c] = "";
+      }));
+      paint();
+      if (!wrong && !blank) solved();
+      else if (!wrong) setVerdict("Nothing wrong so far. " + blank + " squares remain, which is where the work is.", "cw-good");
+      else setVerdict(wrong + (wrong === 1 ? " square is" : " squares are") + " wrong, shown in red. " + blank + " still empty. I say this with great restraint.", "cw-bad");
+    });
+    $("cw-reveal").addEventListener("click", () => {
+      const wi = curWord(); if (wi < 0) { setVerdict("Select a square first, and I shall oblige.", ""); return; }
+      cellsOf(P.words[wi]).forEach(([r, c]) => { val[r][c] = P.cells[r][c]; mark[r][c] = "rev"; });
+      revealedAny = true; paint();
+      setVerdict("Revealed: " + P.words[wi].word + ". We shall say no more about it.", "");
+      if (full() && allRight()) solved();
+    });
+    $("cw-reveal-all").addEventListener("click", () => {
+      P.cells.forEach((row, r) => row.forEach((ch, c) => { if (ch) { val[r][c] = ch; mark[r][c] = "rev"; } }));
+      revealedAny = true; paint();
+      setVerdict("All revealed. The puzzle is, in a sense, over.", "");
+    });
+    $("cw-clear").addEventListener("click", () => {
+      for (let r = 0; r < R; r++) { val[r].fill(""); mark[r].fill(""); }
+      revealedAny = false; paint(); setVerdict("Cleared. A fresh sheet, and the same clues.", "");
+    });
+    $("cw-print").addEventListener("click", () => window.print());
+
+    buildSheet(P, label);
+    const f0 = P.words[0]; select(f0.row, f0.col, "A");
+  }
+
+  // The print sheet: heading, empty grid, clues, answers upside down at the foot.
+  function buildSheet(P, label) {
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const sheet = $("cw-sheet");
+    sheet.appendChild(el("h1", "", "Puzzle No. " + label));
+    sheet.appendChild(el("p", "cw-sub", "The Sitemap Crossword \u00b7 every answer is a page on clive.kieranajp.uk \u00b7 clues by the butler"));
+    const g = el("div", "cw-pgrid");
+    g.style.setProperty("--cols", P.cols);
+    g.style.setProperty("--pc", Math.min(9, 118 / Math.max(P.rows, P.cols)) + "mm");
+    for (let r = 0; r < P.rows; r++) for (let c = 0; c < P.cols; c++) {
+      if (!P.cells[r][c]) { g.appendChild(el("div", "cw-pb")); continue; }
+      const cell = el("div", "cw-pc");
+      if (P.numbers[r][c]) cell.appendChild(el("span", "cw-pn", P.numbers[r][c]));
+      g.appendChild(cell);
+    }
+    sheet.appendChild(g);
+    const clues = el("div", "cw-pclues");
+    [["Across", P.across], ["Down", P.down]].forEach(([name, list]) => {
+      const col = el("div"); col.appendChild(el("h2", "", name));
+      const ol = el("ol");
+      list.forEach((w) => {
+        const li = el("li"); li.appendChild(el("b", "", w.num));
+        li.appendChild(document.createTextNode(clueFor(w.word) + " (" + w.len + ")"));
+        ol.appendChild(li);
+      });
+      col.appendChild(ol); clues.appendChild(col);
+    });
+    sheet.appendChild(clues);
+    const ans = el("div", "cw-answers");
+    ans.appendChild(el("div", "", "Answers, Puzzle No. " + label));
+    answerLines(P).forEach((l) => ans.appendChild(el("div", "", l)));
+    sheet.appendChild(ans);
+  }
+})();
+</script>
+</body>
+</html>
