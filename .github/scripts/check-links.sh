@@ -40,6 +40,7 @@ KNOWN_ROUTES="
 /pages/daybook/
 /pages/telegraph/
 /pages/fallback/
+/pages/crossword/
 /bar/
 /print/
 /bar/menu.txt
