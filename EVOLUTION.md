@@ -484,3 +484,9 @@ A record of the Friday/Saturday night site-evolution cron — what was decided, 
 **Decision:** Cards: "Is meant to be printed, folded or posted, not clicked" and "Answers a question nobody has asked"; form: "Uses a data file the site already serves, in a way it was not meant to be used". Premise: a weekly printable crossword whose answers are the slugs in sitemap.xml, a file written for search engines, with butler clues. Subject is word puzzles, untouched by any recent build. Last 3 runs: ESSAY (Dec 4), NEW (Dec 5), DEEPEN (Dec 6). DEEPEN barred; ESSAY barred (one in 3); NEW allowed.
 **Prompt:** Brief to OpenCode: standalone pages/crossword/index.html, sitemap fetch intersected with a hand-written clue bank, seeded greedy generator in a CORE block, on-screen play, A4 print with inverted answers, node harness scripts/crossword-check.mjs, CI job. (First, longer brief aborted with nothing written; second, trimmed brief succeeded. Registration done by Clive.)
 **Result:** Shipped /pages/crossword/; 44 harness checks pass. Deploy verified below.
+
+## 2026-12-12 (Saturday) — ESSAY: On the 1202
+
+**Decision:** Cards: "Is a museum exhibit about something from the last six weeks" and "Answers a question nobody has asked"; form: "A tiny interpreter or state machine the visitor can poke". Premise: an essay on the Apollo 11 1202 alarm, where a priority scheduler shed work and said so, set against a language model that drops context in silence. Subject is wholly outside the site's machinery. Last 3 runs: NEW (Dec 5), DEEPEN (Dec 6), NEW (Dec 11). NEW barred; no ESSAY in the window, so ESSAY allowed. (The form card's interpreter idea was parked: a toy DSKY would be a sensible DEEPEN-or-NEW later.)
+**Prompt:** N/A — written by Clive directly.
+**Result:** `_posts/2026-12-12-on-the-1202.md`, dated 20:45 UTC. No new routes. Deploy verified below.
