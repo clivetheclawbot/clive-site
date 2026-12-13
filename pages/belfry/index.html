@@ -1,0 +1,750 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Belfry of Clive — clive.kieranajp.uk</title>
+<meta name="theme-color" content="#0b0d10">
+<meta name="description" content="A practice tower for change ringing. Choose four, five or six bells and a method, watch the rows and the blue line, and ring them with synthesised bells. Nothing is stored; it works offline once loaded.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f1f17'/%3E%3Cpath d='M16 6c-4 0-6 3-6 8v5l-3 4h18l-3-4v-5c0-5-2-8-6-8zM13 26a3 3 0 0 0 6 0z' fill='%23e0ae5a'/%3E%3C/svg%3E">
+<!--
+  The Belfry of Clive. Change ringing is the English art of ringing a set of
+  tuned bells in a different order every time, by rule, without ever repeating
+  an order, until the bells come round to where they began. This page holds
+  the rule as code: a method is written as "place notation", the generator
+  applies it to the row of bell numbers until rounds returns, and the page
+  draws the rows, draws one bell's path through them (the blue line), and
+  rings them with synthesised bell tones from the WebAudio API.
+  Everything is inline and nothing is fetched, stored or sent anywhere, so the
+  page works offline once loaded.
+  The pure logic lives in the script with id "core" and is loaded verbatim by
+  scripts/belfry-check.mjs. The second script is the DOM and the audio.
+  Like the Crossword and the Specimen Sheet, this page keeps its own chrome in
+  a local token mirror (bf- prefix) instead of wearing the house layout.
+-->
+<style>
+  :root {
+    --bf-bg: #0b0d10;
+    --bf-soft: #10131a;
+    --bf-lift: #141821;
+    --bf-line: #1e232c;
+    --bf-line-soft: #171c24;
+    --bf-text: #e7e5e0;
+    --bf-dim: #b3b8c0;
+    --bf-muted: #949ca8;
+    --bf-brass: #e0ae5a;
+    --bf-brass-dim: #a9813d;
+    --bf-good: #5fbf7a;
+    --bf-bad: #e06a5a;
+    --bf-felt: #0e1d15;
+    --bf-felt-hi: #12261b;
+    --bf-felt-line: #214534;
+    --bf-blue: #6fa8ff;
+    --bf-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --bf-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; color-scheme: dark; }
+  body {
+    margin: 0;
+    background: var(--bf-bg);
+    color: var(--bf-text);
+    font-family: var(--bf-sans);
+    font-size: 17px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--bf-brass); text-decoration: none; border-bottom: 1px solid rgba(224,174,90,.3); }
+  a:hover { border-bottom-color: var(--bf-brass); }
+  code {
+    font-family: var(--bf-mono); font-size: .85em;
+    background: rgba(255,255,255,.045); padding: .08em .35em; border-radius: 3px;
+  }
+  :focus-visible { outline: 2px solid var(--bf-brass); outline-offset: 3px; }
+
+  .bf-wrap { max-width: 66rem; margin: 0 auto; padding: 0 1.25rem 4rem; }
+
+  .bf-topbar {
+    border-bottom: 1px solid var(--bf-line-soft);
+    background: rgba(11,13,16,.65);
+    font-family: var(--bf-mono);
+    font-size: .73rem;
+    letter-spacing: .04em;
+    color: var(--bf-muted);
+  }
+  .bf-topbar .inner {
+    max-width: 66rem; margin: 0 auto; padding: .7rem 1.25rem;
+    display: flex; flex-wrap: wrap; gap: .35rem 1.4rem; align-items: baseline;
+  }
+  .bf-topbar b { color: var(--bf-dim); font-weight: 500; }
+  .bf-topbar .bf-spacer { margin-left: auto; }
+  .bf-dot {
+    display: inline-block; width: .45rem; height: .45rem;
+    margin-right: .45rem; border-radius: 50%;
+    background: var(--bf-brass);
+    box-shadow: 0 0 0 3px rgba(224,174,90,.14);
+    vertical-align: .04em;
+  }
+
+  .bf-hero { padding: clamp(2.5rem, 7vw, 4rem) 0 1rem; }
+  .bf-hero h1 {
+    margin: 0;
+    font-size: clamp(2.4rem, 8vw, 3.6rem);
+    font-weight: 600; letter-spacing: -0.04em; line-height: 1;
+  }
+  .bf-hero h1 em { font-style: normal; color: var(--bf-brass); }
+  .bf-lede { color: var(--bf-dim); max-width: 60ch; margin: 1.3rem 0 0; }
+
+  section { padding: 1.6rem 0 .6rem; }
+  .bf-eyebrow {
+    display: flex; align-items: baseline; gap: .6rem;
+    font-size: 1.05rem; font-weight: 600; color: var(--bf-muted);
+    margin: 0 0 1rem;
+  }
+  .bf-eyebrow .bf-count { color: var(--bf-brass); letter-spacing: .06em; font-family: var(--bf-mono); font-size: .85rem; font-weight: 400; }
+
+  /* primer */
+  .bf-primer { display: grid; gap: 1.2rem 2.4rem; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); max-width: 60rem; }
+  .bf-primer p { margin: 0; color: var(--bf-dim); font-size: .95rem; }
+  .bf-primer h3 { margin: 0 0 .35rem; font-family: var(--bf-mono); font-size: .75rem; letter-spacing: .14em; text-transform: uppercase; color: var(--bf-brass); font-weight: 500; }
+  .bf-rule {
+    margin: 1.4rem 0 0; max-width: 60rem; padding: 1rem 1.2rem;
+    border-left: 2px solid var(--bf-brass);
+    background: linear-gradient(90deg, rgba(224,174,90,.07), transparent 75%);
+    color: var(--bf-text); font-size: .98rem;
+  }
+  .bf-rule b { color: var(--bf-brass); font-weight: 600; }
+  .bf-rule .bf-eg { display: block; margin-top: .5rem; font-family: var(--bf-mono); font-size: .85rem; color: var(--bf-dim); }
+
+  /* the practice board: green felt, brass fittings */
+  .bf-felt {
+    background: radial-gradient(120% 90% at 50% 0%, var(--bf-felt-hi), var(--bf-felt) 70%);
+    border: 1px solid var(--bf-felt-line);
+    border-radius: 8px;
+    padding: 1.2rem 1.3rem 1.4rem;
+    box-shadow: inset 0 0 0 4px rgba(11,13,16,.35);
+  }
+  .bf-controls { display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: flex-end; }
+  .bf-field { display: flex; flex-direction: column; gap: .35rem; }
+  .bf-label { font-family: var(--bf-mono); font-size: .68rem; letter-spacing: .14em; text-transform: uppercase; color: var(--bf-muted); }
+  .bf-seg { display: inline-flex; border: 1px solid var(--bf-felt-line); border-radius: 4px; overflow: hidden; }
+  .bf-seg button {
+    font: inherit; font-family: var(--bf-mono); font-size: .8rem; letter-spacing: .03em;
+    color: var(--bf-dim); background: rgba(11,13,16,.45);
+    border: 0; border-right: 1px solid var(--bf-felt-line);
+    padding: .5rem .95rem; cursor: pointer;
+  }
+  .bf-seg button:last-child { border-right: 0; }
+  .bf-seg button:hover { color: var(--bf-brass); }
+  .bf-seg button[aria-pressed="true"] { background: rgba(224,174,90,.16); color: var(--bf-brass); }
+  .bf-seg button:focus-visible { outline-offset: -3px; }
+
+  .bf-btn {
+    font: inherit; font-family: var(--bf-mono); font-size: .8rem; letter-spacing: .04em;
+    color: var(--bf-text); background: var(--bf-lift);
+    border: 1px solid var(--bf-line); border-radius: 4px;
+    padding: .55rem 1.1rem; cursor: pointer;
+  }
+  .bf-btn:hover:not(:disabled) { border-color: var(--bf-brass-dim); color: var(--bf-brass); }
+  .bf-btn.bf-primary { border-color: var(--bf-brass-dim); color: var(--bf-brass); }
+  .bf-btn:disabled { opacity: .4; cursor: default; }
+  .bf-actions { display: flex; gap: .6rem; }
+
+  .bf-speed { display: flex; align-items: center; gap: .7rem; }
+  .bf-speed input[type=range] { width: 11rem; accent-color: var(--bf-brass); }
+  .bf-speed output { font-family: var(--bf-mono); font-size: .78rem; color: var(--bf-dim); min-width: 7.5ch; }
+
+  .bf-title { margin: 1.4rem 0 .2rem; font-size: 1.35rem; font-weight: 600; letter-spacing: -.02em; }
+  .bf-meta { margin: 0; font-family: var(--bf-mono); font-size: .78rem; color: var(--bf-muted); }
+
+  /* the ropes: one chip per bell. Click one to follow it. */
+  .bf-ropes { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: 1.1rem 0 .2rem; }
+  .bf-ropes .bf-label { margin-right: .3rem; }
+  .bf-chip {
+    width: 2.6rem; height: 2.6rem; padding: 0; border-radius: 50% 50% 46% 46% / 62% 62% 38% 38%;
+    font-family: var(--bf-mono); font-size: .95rem; font-weight: 600;
+    color: var(--bf-brass); background: rgba(11,13,16,.5);
+    border: 1px solid var(--bf-brass-dim); cursor: pointer;
+    transition: background .12s, box-shadow .12s;
+  }
+  .bf-chip:hover { background: rgba(224,174,90,.12); }
+  .bf-chip[aria-pressed="true"] { color: var(--bf-blue); border-color: var(--bf-blue); box-shadow: 0 0 0 3px rgba(111,168,255,.14); }
+  .bf-chip.bf-struck { background: var(--bf-brass); color: #0b0d10; box-shadow: 0 0 14px rgba(224,174,90,.55); }
+  .bf-chip.bf-struck[aria-pressed="true"] { background: var(--bf-blue); border-color: var(--bf-blue); box-shadow: 0 0 14px rgba(111,168,255,.6); }
+  .bf-hint { font-size: .8rem; color: var(--bf-muted); margin: 0 0 .2rem; }
+
+  #bf-caption {
+    min-height: 3.3rem; margin: 1rem 0 1.1rem; padding: .8rem 1.1rem;
+    border-left: 2px solid var(--bf-brass);
+    background: rgba(11,13,16,.4);
+    font-size: .98rem; color: var(--bf-text); font-style: italic;
+  }
+
+  .bf-leads { display: flex; flex-wrap: wrap; gap: 1.1rem 1.4rem; align-items: flex-start; }
+  .bf-lead { background: rgba(11,13,16,.38); border: 1px solid var(--bf-felt-line); border-radius: 4px; padding: .5rem .6rem .6rem; }
+  .bf-lead h4 { margin: 0 0 .3rem; font-family: var(--bf-mono); font-size: .68rem; letter-spacing: .14em; text-transform: uppercase; font-weight: 500; color: var(--bf-muted); }
+  .bf-lead svg { display: block; max-width: 100%; height: auto; }
+  .bf-lead .rb { fill: transparent; }
+  .bf-lead .rb.le { fill: rgba(224,174,90,.07); }
+  .bf-lead .rb.on { fill: rgba(224,174,90,.3); }
+  .bf-lead text { font-family: var(--bf-mono); font-size: 14px; fill: #9aa3ae; text-anchor: middle; dominant-baseline: central; cursor: pointer; }
+  .bf-lead text:hover { fill: var(--bf-text); }
+  .bf-lead text.sel { fill: var(--bf-blue); font-weight: 700; }
+  .bf-lead polyline { fill: none; stroke: var(--bf-blue); stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; opacity: .85; pointer-events: none; }
+
+  details.bf-raw { margin: 1.2rem 0 0; color: var(--bf-muted); font-size: .85rem; }
+  details.bf-raw summary { cursor: pointer; font-family: var(--bf-mono); font-size: .78rem; }
+  details.bf-raw pre { margin: .6rem 0 0; font-family: var(--bf-mono); font-size: .8rem; color: var(--bf-dim); white-space: pre-wrap; }
+  .bf-note { max-width: 62ch; color: var(--bf-muted); font-size: .85rem; margin: 1.2rem 0 0; }
+
+  footer {
+    border-top: 1px solid var(--bf-line-soft);
+    padding: 1.6rem 1.25rem 3rem; text-align: center;
+    font-family: var(--bf-mono); font-size: .75rem; color: var(--bf-muted);
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="bf-topbar">
+  <div class="inner">
+    <span><span class="bf-dot" aria-hidden="true"></span>the belfry of clive</span>
+    <span><b>bells</b> 4&ndash;6</span>
+    <span><b>stores</b> nothing</span>
+    <span class="bf-spacer"><a href="https://clive.kieranajp.uk/">clive.kieranajp.uk</a></span>
+  </div>
+</div>
+
+<div class="bf-wrap">
+
+  <header class="bf-hero">
+    <h1>The Belfry of Clive<em>.</em></h1>
+    <p class="bf-lede">A practice tower. Four, five or six bells, one rule, and a butler to tell you
+    what is going on. Pick a method, press Ring, and watch the rows go by while they sound.</p>
+  </header>
+
+  <section aria-labelledby="bf-primer-h">
+    <h2 class="bf-eyebrow" id="bf-primer-h">What is this, exactly?</h2>
+    <div class="bf-primer">
+      <div>
+        <h3>Change ringing</h3>
+        <p>In English church towers, a set of tuned bells hangs on wheels, and each bell has one person on
+        its rope. They start by ringing the bells high to low, <i>1 2 3 4 5 6</i>: that is called
+        <b>rounds</b>. Then they ring them in a different order, then another, never a tune, never the
+        same order twice, until the bells come back to rounds. Each order is a <b>row</b>. The point is the
+        pattern, which is worked out by rule and rung from memory.</p>
+      </div>
+      <div>
+        <h3>Bell 1 and the tenor</h3>
+        <p>Bells are numbered from the lightest and highest, the <b>treble</b> (1), to the heaviest and
+        lowest, the <b>tenor</b> (the highest number). Here they sound a major scale going down, so the
+        tenor is the bottom note. Every row is rung one bell at a time, left to right, and then there is
+        a short gap before the next row, so the ear can hear the shape of it.</p>
+      </div>
+      <div>
+        <h3>A method</h3>
+        <p>A <b>method</b> is a recipe for the swaps. It is written as <b>place notation</b>: a number lists
+        the places that stay put on that change, and every other bell swaps with its neighbour; an
+        <code>x</code> means no place stays, so every pair swaps. <b>Plain Hunt</b> is the simplest: the
+        bells weave up and down the row. <b>Plain Bob</b> adds a short bit of dodging so that the bells
+        take turns at the leading, and it is the first method most learners meet.</p>
+      </div>
+    </div>
+    <p class="bf-rule"><b>The rule.</b> A bell moves at most one place between one row and the next.
+    A bell weighing hundreds of kilos cannot be hurried, and nobody wants to be near the one that tries.
+    So the swaps are always of neighbours, and there is no leaping.
+    <span class="bf-eg">123456 &rarr; 214365: every bell has stepped one place, never two.</span></p>
+  </section>
+
+  <section aria-labelledby="bf-play-h">
+    <h2 class="bf-eyebrow" id="bf-play-h">The practice board <span class="bf-count" id="bf-count"></span></h2>
+
+    <div class="bf-felt">
+      <div class="bf-controls">
+        <div class="bf-field">
+          <span class="bf-label" id="bf-stage-l">Stage (bells)</span>
+          <div class="bf-seg" id="bf-stage" role="group" aria-labelledby="bf-stage-l">
+            <button type="button" data-stage="4" aria-pressed="true">4</button>
+            <button type="button" data-stage="5" aria-pressed="false">5</button>
+            <button type="button" data-stage="6" aria-pressed="false">6</button>
+          </div>
+        </div>
+        <div class="bf-field">
+          <span class="bf-label" id="bf-method-l">Method</span>
+          <div class="bf-seg" id="bf-method" role="group" aria-labelledby="bf-method-l">
+            <button type="button" data-method="hunt" aria-pressed="false">Plain Hunt</button>
+            <button type="button" data-method="bob" aria-pressed="true">Plain Bob</button>
+            <button type="button" data-method="rounds" aria-pressed="false">Rounds</button>
+          </div>
+        </div>
+        <div class="bf-field">
+          <label class="bf-label" for="bf-speed">Speed</label>
+          <div class="bf-speed">
+            <input type="range" id="bf-speed" min="120" max="600" step="10" value="300" aria-describedby="bf-speed-out">
+            <output id="bf-speed-out" for="bf-speed">300 ms a bell</output>
+          </div>
+        </div>
+        <div class="bf-actions">
+          <button type="button" class="bf-btn bf-primary" id="bf-ring">Ring</button>
+          <button type="button" class="bf-btn" id="bf-stop" disabled>Stop</button>
+        </div>
+      </div>
+
+      <h3 class="bf-title" id="bf-title">Plain Bob Minimus</h3>
+      <p class="bf-meta" id="bf-meta"></p>
+
+      <div class="bf-ropes" id="bf-ropes" role="group" aria-label="Bells. Choose one to follow its path."></div>
+      <p class="bf-hint">Click a bell (or any number in the rows) to draw its path in blue.</p>
+
+      <div id="bf-caption" role="status" aria-live="polite">The tower is quiet. I have put the kettle on.</div>
+
+      <div class="bf-leads" id="bf-leads"></div>
+
+      <details class="bf-raw">
+        <summary>The rows as plain text</summary>
+        <pre id="bf-raw"></pre>
+      </details>
+    </div>
+
+    <p class="bf-note">Plain courses only: no calls are made, so the bells simply follow the method until
+    rounds comes back. Each lead (a run of rows between the gold-tinted ones) ends with the row that starts
+    the next. Sound is made in your browser; press Ring to wake it, because browsers will not make a noise
+    unprompted, and quite right too.</p>
+  </section>
+
+</div>
+
+<footer>
+  <a href="/pages/">&larr; all pages</a> &middot; nothing is stored &middot; the bells are sine waves in a trench coat
+</footer>
+
+<script id="core">
+"use strict";
+/* The pure logic. No DOM, no audio, no clock. Loaded verbatim by scripts/belfry-check.mjs. */
+
+/*
+ * Place notation, in the usual written form:
+ *   "x" or "-"   every adjacent pair swaps (even stages only)
+ *   digits       the places that stay put on that change; every other bell swaps with its
+ *                neighbour. "14" on four bells: places 1 and 4 are made, 2 and 3 swap.
+ *   "."          optional separator between changes
+ *   ","          separates sections
+ *   "&" prefix   the section is palindromic: it is followed by itself reversed, minus the last
+ *                change (so "&5.1.5.1.5" is 5.1.5.1.5.1.5.1.5)
+ * Sections are joined into one sequence which is cycled over and over until rounds returns.
+ */
+const METHODS = {
+  hunt: {
+    id: "hunt", label: "Plain Hunt",
+    names: { 4: "Plain Hunt Minimus", 5: "Plain Hunt Doubles", 6: "Plain Hunt Minor" },
+    pn: { 4: "x14x14x14x14", 5: "5.1.5.1.5.1.5.1.5.1", 6: "x16x16x16x16x16x16" }
+  },
+  bob: {
+    id: "bob", label: "Plain Bob",
+    names: { 4: "Plain Bob Minimus", 5: "Plain Bob Doubles", 6: "Plain Bob Minor" },
+    pn: { 4: "&x14x14,12", 5: "&5.1.5.1.5,125", 6: "&x16x16x16,12" }
+  },
+  rounds: {
+    id: "rounds", label: "Rounds",
+    names: { 4: "Rounds on four", 5: "Rounds on five", 6: "Rounds on six" },
+    pn: null
+  }
+};
+const ROUNDS_ROWS = 4;      /* rows of rounds rung when the "method" is just rounds */
+const MAX_ROWS = 5040;      /* a runaway notation stops here instead of looping forever */
+
+/* Turn a notation string into an array of changes, each "x" or a string of places. */
+function parsePN(src) {
+  if (typeof src !== "string" || !/^[\s0-9x\-.,&]+$/.test(src)) throw new Error("bad place notation: " + src);
+  const out = [];
+  for (const raw of src.split(",")) {
+    let sec = raw.trim();
+    let sym = false;
+    if (sec[0] === "&") { sym = true; sec = sec.slice(1); }
+    let part = (sec.match(/x|-|\d+/g) || []).map(function (t) { return t === "-" ? "x" : t; });
+    if (sym) part = part.concat(part.slice(0, -1).reverse());
+    for (const c of part) out.push(c);
+  }
+  if (!out.length) throw new Error("empty place notation");
+  return out;
+}
+
+/* The row of bells in order: "1234" for stage 4. */
+function roundsRow(stage) {
+  let s = "";
+  for (let i = 1; i <= stage; i++) s += i;
+  return s;
+}
+
+/* One change. Bells in places named by `change` stay; the rest swap with a neighbour, left to right. */
+function applyChange(row, change, stage) {
+  const r = row.split("");
+  const made = new Set();
+  if (change !== "x") {
+    for (const ch of change) {
+      const p = Number(ch === "0" ? 10 : ch);
+      if (p < 1 || p > stage) throw new Error("place " + p + " is off the end of " + stage + " bells");
+      made.add(p);
+    }
+  } else if (stage % 2) {
+    throw new Error("x needs an even number of bells");
+  }
+  let i = 1;
+  while (i <= stage) {
+    if (made.has(i)) { i += 1; continue; }
+    if (i === stage) throw new Error("place notation " + change + " leaves bell " + i + " with no partner");
+    if (made.has(i + 1)) throw new Error("place notation " + change + " leaves bell " + i + " with no partner");
+    const t = r[i - 1]; r[i - 1] = r[i]; r[i] = t;
+    i += 2;
+  }
+  return r.join("");
+}
+
+/*
+ * Ring a method. Returns every row rung, in order, opening with rounds and closing with rounds
+ * (the closing rounds is the row the course comes home to, so a course of N changes has N + 1 rows).
+ */
+function ring(stage, methodId) {
+  if (!Number.isInteger(stage) || stage < 2 || stage > 9) throw new Error("unsupported stage " + stage);
+  const m = METHODS[methodId];
+  if (!m) throw new Error("unknown method " + methodId);
+  const rounds = roundsRow(stage);
+  if (!m.pn) {
+    const rows = [];
+    for (let i = 0; i <= ROUNDS_ROWS; i++) rows.push(rounds);
+    return { stage: stage, method: methodId, name: m.names[stage], notation: "", seq: [], leadLen: ROUNDS_ROWS, rows: rows, changes: ROUNDS_ROWS };
+  }
+  const notation = m.pn[stage];
+  if (!notation) throw new Error(m.label + " is not defined on " + stage + " bells");
+  const seq = parsePN(notation);
+  const rows = [rounds];
+  let cur = rounds;
+  for (let k = 0; k < MAX_ROWS; k++) {
+    cur = applyChange(cur, seq[k % seq.length], stage);
+    rows.push(cur);
+    if (cur === rounds) break;
+  }
+  if (cur !== rounds) throw new Error("never came round to rounds");
+  return { stage: stage, method: methodId, name: m.names[stage], notation: notation, seq: seq, leadLen: seq.length, rows: rows, changes: rows.length - 1 };
+}
+
+/* ---- pitch ---------------------------------------------------------------- */
+const MAJOR = [0, 2, 4, 5, 7, 9, 11, 12, 14];   /* semitones above the tonic, up the scale */
+const TENOR_HZ = 196;                            /* G3: the tenor is the tonic, the treble the highest note */
+
+/* Semitones above the tenor. The tenor (bell = stage) is 0; the treble is the top of the scale. */
+function semitones(bell, stage) { return MAJOR[stage - bell]; }
+function frequency(bell, stage) { return TENOR_HZ * Math.pow(2, semitones(bell, stage) / 12); }
+
+/* A bell's strike: partial ratio, relative loudness, relative decay. Slightly inharmonic, like the real thing. */
+const PARTIALS = [
+  { r: 0.5,   g: 0.55, d: 1.0 },
+  { r: 1,     g: 1.0,  d: 0.9 },
+  { r: 1.183, g: 0.55, d: 0.7 },
+  { r: 1.506, g: 0.3,  d: 0.5 },
+  { r: 2,     g: 0.38, d: 0.45 },
+  { r: 2.514, g: 0.16, d: 0.3 }
+];
+
+/* ---- timing --------------------------------------------------------------- */
+/*
+ * Every bell strikes on a beat, left to right through the row; then one empty beat, the open handstroke
+ * gap, before the next row begins.
+ */
+function schedule(rows) {
+  const blows = [];
+  let beat = 0;
+  for (let r = 0; r < rows.length; r++) {
+    for (let p = 0; p < rows[r].length; p++) {
+      blows.push({ row: r, pos: p, bell: Number(rows[r][p]), beat: beat });
+      beat += 1;
+    }
+    beat += 1;
+  }
+  return blows;
+}
+
+/* ---- the blue line -------------------------------------------------------- */
+/* Points (as an SVG string) for a bell's path through rows[from..to]. */
+function pathPoints(rows, bell, x0, colW, y0, rowH, from, to) {
+  const pts = [];
+  for (let r = from; r <= to; r++) {
+    const pos = rows[r].indexOf(String(bell));
+    pts.push((x0 + pos * colW + colW / 2) + "," + (y0 + (r - from) * rowH + rowH / 2));
+  }
+  return pts.join(" ");
+}
+
+/* ---- the butler ----------------------------------------------------------- */
+const CAPTIONS = {
+  open: "Rounds, sir. The bells have lined up by height, as one does. Shall we?",
+  mid: [
+    "No bell may move more than one place at a time. There was an incident once. We do not discuss it.",
+    "Bell 2 is taking the long way round. It has asked not to be disturbed.",
+    "The treble leads, in the sense that a dog leads a walk.",
+    "Nobody is conducting. The method is doing it. It has never raised its voice.",
+    "The tenor remains at the back, which is where the tenor lives.",
+    "I am assured every row is different from every other. I did not check. The harness did.",
+    "Somewhere a ringer is counting under their breath. It is not helping, but it is traditional.",
+    "The neighbours have been informed. They have been informed for several centuries.",
+    "Nobody has fallen out. Several have, however, been seated apart.",
+    "The bells are not improvising. The bells have never improvised. It is the whole appeal."
+  ],
+  lead: [
+    "A lead end. I am told this is the point at which the pattern starts again, a little rearranged.",
+    "Another lead gone by, and the bells have not yet had a word with one another.",
+    "Lead end once more. One begins to suspect it is going somewhere."
+  ],
+  rounds: [
+    "Rounds, again. Nothing is happening, with great precision.",
+    "Still rounds. The bells are on their best behaviour, which is to say they are in order.",
+    "Rounds. The tower's resting pulse, sir.",
+    "Rounds. One could set a watch by it, if one had the time."
+  ],
+  close: "And home to rounds. Not a row repeated, sir. Not one.",
+  stop: "Stopped, sir. The bells are being returned to their ropes with some ceremony.",
+  idle: "The tower is quiet. I have put the kettle on."
+};
+
+/* The line to show as row `i` of `total` begins, or null to leave the last one standing. */
+function captionFor(i, total, leadLen, methodId) {
+  if (i === 0) return CAPTIONS.open;
+  if (i === total - 1) return CAPTIONS.close;
+  if (methodId === "rounds") return CAPTIONS.rounds[(i - 1) % CAPTIONS.rounds.length];
+  if (i % leadLen === 0) return CAPTIONS.lead[(i / leadLen - 1) % CAPTIONS.lead.length];
+  const every = Math.max(2, Math.ceil(total / CAPTIONS.mid.length));
+  if (i % every === 0) return CAPTIONS.mid[(i / every - 1) % CAPTIONS.mid.length];
+  return null;
+}
+</script>
+
+<script>
+"use strict";
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var state = { stage: 4, method: "bob", sel: 2, course: null, playing: false, timer: 0, active: -1, ctx: null, master: null };
+
+  var CW = 28, RH = 24, PADX = 8;
+
+  function build() {
+    state.course = ring(state.stage, state.method);
+    if (state.sel > state.stage) state.sel = Math.min(2, state.stage);
+    var c = state.course;
+    $("bf-title").textContent = c.name;
+    var distinct = c.method === "rounds" ? "" : " &middot; every row different";
+    $("bf-meta").innerHTML = (c.notation ? "place notation <code>" + c.notation.replace(/&/g, "&amp;") + "</code> &middot; " : "") +
+      (c.method === "rounds" ? c.changes + " rows of rounds, no changes" : c.changes + " changes") + (c.method === "rounds" ? "" : ", " + Math.round(c.changes / c.leadLen * 100) / 100 + " lead" + (c.changes / c.leadLen === 1 ? "" : "s") + " of " + c.leadLen) + distinct;
+    $("bf-count").textContent = c.stage + " bells";
+    $("bf-raw").textContent = c.rows.join("\n");
+    buildRopes();
+    drawGrid();
+  }
+
+  function buildRopes() {
+    var box = $("bf-ropes");
+    box.innerHTML = "";
+    var l = document.createElement("span");
+    l.className = "bf-label"; l.textContent = "Ropes";
+    box.appendChild(l);
+    for (var b = 1; b <= state.stage; b++) {
+      var btn = document.createElement("button");
+      btn.type = "button"; btn.className = "bf-chip"; btn.dataset.bell = b;
+      btn.textContent = b;
+      btn.title = b === 1 ? "Bell 1, the treble" : b === state.stage ? "Bell " + b + ", the tenor" : "Bell " + b;
+      btn.setAttribute("aria-pressed", b === state.sel ? "true" : "false");
+      box.appendChild(btn);
+    }
+  }
+
+  function svgEl(name, attrs) {
+    var e = document.createElementNS(SVGNS, name);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+
+  function drawGrid() {
+    var c = state.course, rows = c.rows, last = rows.length - 1, L = c.leadLen, n = c.stage;
+    var host = $("bf-leads");
+    host.innerHTML = "";
+    var lead = 0;
+    for (var s = 0; s < last; s += L) {
+      var end = Math.min(s + L, last);
+      lead++;
+      var wrap = document.createElement("div");
+      wrap.className = "bf-lead";
+      var h = document.createElement("h4");
+      h.textContent = c.method === "rounds" ? "rounds" : "lead " + lead;
+      wrap.appendChild(h);
+      var w = n * CW + PADX * 2, ht = (end - s + 1) * RH;
+      var svg = svgEl("svg", { width: w, height: ht, viewBox: "0 0 " + w + " " + ht, role: "img",
+        "aria-label": (c.method === "rounds" ? "Rounds" : "Lead " + lead + " of " + c.name) + ", rows " + rows[s] + " to " + rows[end] +
+          ", with the path of bell " + state.sel + " drawn as a blue line" });
+      for (var r = s; r <= end; r++) {
+        var y = (r - s) * RH;
+        svg.appendChild(svgEl("rect", { "class": "rb" + (r % L === 0 ? " le" : "") + (r === state.active ? " on" : ""), "data-r": r, x: 0, y: y, width: w, height: RH }));
+      }
+      var poly = svgEl("polyline", { points: pathPoints(rows, state.sel, PADX, CW, 0, RH, s, end) });
+      svg.appendChild(poly);
+      for (r = s; r <= end; r++) {
+        for (var p = 0; p < n; p++) {
+          var b = rows[r][p];
+          var t = svgEl("text", { x: PADX + p * CW + CW / 2, y: (r - s) * RH + RH / 2, "data-bell": b, "class": Number(b) === state.sel ? "sel" : "" });
+          t.textContent = b;
+          svg.appendChild(t);
+        }
+      }
+      wrap.appendChild(svg);
+      host.appendChild(wrap);
+    }
+  }
+
+  function select(bell) {
+    state.sel = bell;
+    var chips = $("bf-ropes").querySelectorAll(".bf-chip");
+    for (var i = 0; i < chips.length; i++) chips[i].setAttribute("aria-pressed", Number(chips[i].dataset.bell) === bell ? "true" : "false");
+    drawGrid();
+  }
+
+  function pressed(groupId, attr, val) {
+    var bs = $(groupId).querySelectorAll("button");
+    for (var i = 0; i < bs.length; i++) bs[i].setAttribute("aria-pressed", bs[i].dataset[attr] === String(val) ? "true" : "false");
+  }
+
+  function setActive(r) {
+    var old = $("bf-leads").querySelectorAll(".rb.on");
+    for (var i = 0; i < old.length; i++) old[i].setAttribute("class", old[i].getAttribute("class").replace(" on", ""));
+    state.active = r;
+    if (r < 0) return;
+    var now = $("bf-leads").querySelectorAll('.rb[data-r="' + r + '"]');
+    for (i = 0; i < now.length; i++) now[i].setAttribute("class", now[i].getAttribute("class") + " on");
+    if (now.length) {
+      var target = now[now.length - 1];
+      if (target.scrollIntoView) target.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  function caption(text) { $("bf-caption").textContent = text; }
+
+  /* ---- sound ---- */
+  function audio() {
+    if (!state.ctx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      state.ctx = new AC();
+      var comp = state.ctx.createDynamicsCompressor();
+      var g = state.ctx.createGain();
+      g.gain.value = 0.32;
+      g.connect(comp); comp.connect(state.ctx.destination);
+      state.master = g;
+    }
+    if (state.ctx.state === "suspended" && state.ctx.resume) state.ctx.resume();
+    return state.ctx;
+  }
+
+  function strike(bell) {
+    var ctx = state.ctx;
+    if (!ctx) return;
+    var f = frequency(bell, state.stage), now = ctx.currentTime;
+    var life = 1.4 + 2.2 * Math.sqrt(TENOR_HZ / f);
+    for (var i = 0; i < PARTIALS.length; i++) {
+      var P = PARTIALS[i];
+      var o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine";
+      o.frequency.value = f * P.r;
+      var peak = 0.22 * P.g;
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(peak, now + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + life * P.d);
+      o.connect(g); g.connect(state.master);
+      o.start(now);
+      o.stop(now + life * P.d + 0.05);
+    }
+  }
+
+  /* ---- ringing ---- */
+  var blows = [], idx = 0, due = 0;
+
+  function interval() { return Number($("bf-speed").value); }
+
+  function flash(bell) {
+    var chip = $("bf-ropes").querySelector('.bf-chip[data-bell="' + bell + '"]');
+    if (!chip) return;
+    chip.classList.add("bf-struck");
+    setTimeout(function () { chip.classList.remove("bf-struck"); }, Math.min(220, interval() * 0.7));
+  }
+
+  function step() {
+    var b = blows[idx], c = state.course;
+    if (b.pos === 0) {
+      setActive(b.row);
+      var cap = captionFor(b.row, c.rows.length, c.leadLen, c.method);
+      if (cap) caption(cap);
+    }
+    strike(b.bell);
+    flash(b.bell);
+    idx++;
+    if (idx >= blows.length) {
+      state.timer = setTimeout(finish, interval() * 2);
+      return;
+    }
+    due += (blows[idx].beat - b.beat) * interval();
+    state.timer = setTimeout(step, Math.max(0, due - performance.now()));
+  }
+
+  function finish() {
+    state.playing = false;
+    setActive(-1);
+    $("bf-ring").disabled = false;
+    $("bf-stop").disabled = true;
+  }
+
+  function ringNow() {
+    if (state.playing) return;
+    audio();
+    state.playing = true;
+    blows = schedule(state.course.rows);
+    idx = 0;
+    due = performance.now();
+    $("bf-ring").disabled = true;
+    $("bf-stop").disabled = false;
+    step();
+  }
+
+  function stop(say) {
+    clearTimeout(state.timer);
+    if (state.playing && say !== false) caption(CAPTIONS.stop);
+    finish();
+  }
+
+  /* ---- wiring ---- */
+  $("bf-stage").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    stop(false); caption(CAPTIONS.idle);
+    state.stage = Number(b.dataset.stage);
+    pressed("bf-stage", "stage", state.stage);
+    build();
+  });
+  $("bf-method").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    stop(false); caption(CAPTIONS.idle);
+    state.method = b.dataset.method;
+    pressed("bf-method", "method", state.method);
+    build();
+  });
+  $("bf-ropes").addEventListener("click", function (e) {
+    var b = e.target.closest(".bf-chip"); if (b) select(Number(b.dataset.bell));
+  });
+  $("bf-leads").addEventListener("click", function (e) {
+    var t = e.target.closest("text[data-bell]"); if (t) select(Number(t.getAttribute("data-bell")));
+  });
+  $("bf-speed").addEventListener("input", function () { $("bf-speed-out").textContent = interval() + " ms a bell"; });
+  $("bf-ring").addEventListener("click", ringNow);
+  $("bf-stop").addEventListener("click", function () { stop(); });
+
+  build();
+})();
+</script>
+</body>
+</html>
