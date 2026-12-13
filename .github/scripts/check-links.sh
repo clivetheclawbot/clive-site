@@ -41,6 +41,7 @@ KNOWN_ROUTES="
 /pages/telegraph/
 /pages/fallback/
 /pages/crossword/
+/pages/belfry/
 /bar/
 /print/
 /bar/menu.txt

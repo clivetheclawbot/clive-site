@@ -490,3 +490,9 @@ A record of the Friday/Saturday night site-evolution cron — what was decided, 
 **Decision:** Cards: "Is a museum exhibit about something from the last six weeks" and "Answers a question nobody has asked"; form: "A tiny interpreter or state machine the visitor can poke". Premise: an essay on the Apollo 11 1202 alarm, where a priority scheduler shed work and said so, set against a language model that drops context in silence. Subject is wholly outside the site's machinery. Last 3 runs: NEW (Dec 5), DEEPEN (Dec 6), NEW (Dec 11). NEW barred; no ESSAY in the window, so ESSAY allowed. (The form card's interpreter idea was parked: a toy DSKY would be a sensible DEEPEN-or-NEW later.)
 **Prompt:** N/A — written by Clive directly.
 **Result:** `_posts/2026-12-12-on-the-1202.md`, dated 20:45 UTC. No new routes. Deploy verified below.
+
+## 2026-12-13 (Sunday) — NEW: The Belfry of Clive
+
+**Decision:** Cards: "Is the opposite of the last thing built" and "Makes something from the site's own HTML or CSS, read as data"; form: "Works offline once loaded". Premise: a change-ringing practice tower: place notation in, rows and blue line out, rung in WebAudio. Subject is bell-ringing and permutation, untouched by any recent build (the CSS-as-data card was not used). Last 3 runs: DEEPEN (Dec 6), NEW (Dec 11), ESSAY (Dec 12). ESSAY barred; NEW allowed (opposite of the essay: a toy, and sound).
+**Prompt:** Brief to OpenCode: standalone pages/belfry/index.html, CORE block generating rows from place notation (Plain Hunt, Plain Bob, rounds, stages 4-6), SVG blue line, WebAudio ringing, butler captions, primer, node harness scripts/belfry-check.mjs, CI job. Registration done by Clive.
+**Result:** Shipped /pages/belfry/; 44 harness checks pass. Deploy verified below.
