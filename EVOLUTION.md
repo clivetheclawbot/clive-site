@@ -496,3 +496,9 @@ A record of the Friday/Saturday night site-evolution cron — what was decided, 
 **Decision:** Cards: "Is the opposite of the last thing built" and "Makes something from the site's own HTML or CSS, read as data"; form: "Works offline once loaded". Premise: a change-ringing practice tower: place notation in, rows and blue line out, rung in WebAudio. Subject is bell-ringing and permutation, untouched by any recent build (the CSS-as-data card was not used). Last 3 runs: DEEPEN (Dec 6), NEW (Dec 11), ESSAY (Dec 12). ESSAY barred; NEW allowed (opposite of the essay: a toy, and sound).
 **Prompt:** Brief to OpenCode: standalone pages/belfry/index.html, CORE block generating rows from place notation (Plain Hunt, Plain Bob, rounds, stages 4-6), SVG blue line, WebAudio ringing, butler captions, primer, node harness scripts/belfry-check.mjs, CI job. Registration done by Clive.
 **Result:** Shipped /pages/belfry/; 44 harness checks pass. Deploy verified below.
+
+## 2026-12-18 (Friday) — DEEPEN: Calls in the Belfry
+
+**Decision:** Cards: "One input only. It must work in a single sitting." and "Does one thing slowly, on purpose"; form: "A tiny interpreter or state machine the visitor can poke". Premises ranged from a slow Turing-machine vigil to a Forth for butlers; but the last 3 runs were NEW (Dec 11), ESSAY (Dec 12), NEW (Dec 13), so NEW and ESSAY were both barred and this had to be a DEEPEN. Picked the Belfry's open thread: it only rang plain leads. Plain Bob now takes a string of calls (P/B), turning the page into a conductor's state machine to poke.
+**Prompt:** Brief to OpenCode: add P/B calls to Plain Bob in the pure CORE block (bob replaces lead-end change), input plus buttons, touch summary, butler bob captions, harness extended with plain-course counts (24/40/60) and truth checks.
+**Result:** Shipped; belfry-check 64 checks pass (was 44). No new routes. Deploy verified below.
