@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Belfry of Clive — clive.kieranajp.uk</title>
 <meta name="theme-color" content="#0b0d10">
-<meta name="description" content="A practice tower for change ringing. Choose four, five or six bells and a method, watch the rows and the blue line, and ring them with synthesised bells. Nothing is stored; it works offline once loaded.">
+<meta name="description" content="A practice tower for change ringing. Choose four, five or six bells and a method, call plains and bobs in Plain Bob, watch the rows and the blue line, and ring them with synthesised bells. Nothing is stored; it works offline once loaded.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f1f17'/%3E%3Cpath d='M16 6c-4 0-6 3-6 8v5l-3 4h18l-3-4v-5c0-5-2-8-6-8zM13 26a3 3 0 0 0 6 0z' fill='%23e0ae5a'/%3E%3C/svg%3E">
 <!--
   The Belfry of Clive. Change ringing is the English art of ringing a set of
@@ -15,6 +15,10 @@
   applies it to the row of bell numbers until rounds returns, and the page
   draws the rows, draws one bell's path through them (the blue line), and
   rings them with synthesised bell tones from the WebAudio API.
+   Plain Bob takes calls: a string of P (plain) and B (bob), one per lead end,
+   and a bob swaps the lead-end change for another (the method's bobChange).
+   The calls, stage and method ride in the URL hash so a touch can be sent to
+   someone; nothing is stored.
   Everything is inline and nothing is fetched, stored or sent anywhere, so the
   page works offline once loaded.
   The pure logic lives in the script with id "core" and is loaded verbatim by
@@ -139,6 +143,19 @@
   .bf-seg button[aria-pressed="true"] { background: rgba(224,174,90,.16); color: var(--bf-brass); }
   .bf-seg button:focus-visible { outline-offset: -3px; }
 
+  .bf-field[hidden] { display: none; }
+  .bf-calls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .bf-input {
+    font: inherit; font-family: var(--bf-mono); font-size: .9rem; letter-spacing: .18em; text-transform: uppercase;
+    color: var(--bf-text); background: rgba(11,13,16,.55);
+    border: 1px solid var(--bf-felt-line); border-radius: 4px;
+    padding: .46rem .7rem; width: 12rem;
+  }
+  .bf-input::placeholder { letter-spacing: .04em; text-transform: none; color: var(--bf-muted); }
+  .bf-input:disabled { opacity: .4; }
+  .bf-seg button:disabled { opacity: .4; cursor: default; }
+  .bf-seg button:disabled:hover { color: var(--bf-dim); }
+
   .bf-btn {
     font: inherit; font-family: var(--bf-mono); font-size: .8rem; letter-spacing: .04em;
     color: var(--bf-text); background: var(--bf-lift);
@@ -156,6 +173,9 @@
 
   .bf-title { margin: 1.4rem 0 .2rem; font-size: 1.35rem; font-weight: 600; letter-spacing: -.02em; }
   .bf-meta { margin: 0; font-family: var(--bf-mono); font-size: .78rem; color: var(--bf-muted); }
+  .bf-touch { margin: .25rem 0 0; font-family: var(--bf-mono); font-size: .78rem; color: var(--bf-dim); }
+  .bf-touch b { color: var(--bf-brass); font-weight: 500; }
+  .bf-touch .bf-bad { color: var(--bf-bad); }
 
   /* the ropes: one chip per bell. Click one to follow it. */
   .bf-ropes { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: 1.1rem 0 .2rem; }
@@ -186,6 +206,7 @@
   .bf-lead svg { display: block; max-width: 100%; height: auto; }
   .bf-lead .rb { fill: transparent; }
   .bf-lead .rb.le { fill: rgba(224,174,90,.07); }
+  .bf-lead .rb.bob { fill: rgba(224,174,90,.2); }
   .bf-lead .rb.on { fill: rgba(224,174,90,.3); }
   .bf-lead text { font-family: var(--bf-mono); font-size: 14px; fill: #9aa3ae; text-anchor: middle; dominant-baseline: central; cursor: pointer; }
   .bf-lead text:hover { fill: var(--bf-text); }
@@ -248,7 +269,10 @@
         the places that stay put on that change, and every other bell swaps with its neighbour; an
         <code>x</code> means no place stays, so every pair swaps. <b>Plain Hunt</b> is the simplest: the
         bells weave up and down the row. <b>Plain Bob</b> adds a short bit of dodging so that the bells
-        take turns at the leading, and it is the first method most learners meet.</p>
+        take turns at the leading, and it is the first method most learners meet. At the end of each
+        lead the conductor may call a <b>bob</b>, which swaps that lead&rsquo;s last change for another
+        and sends the bells off down a different course; saying nothing is a <b>plain</b>. A string of
+        them, such as <code>PBBP</code>, is a <b>touch</b>. Type one in below.</p>
       </div>
     </div>
     <p class="bf-rule"><b>The rule.</b> A bell moves at most one place between one row and the next.
@@ -278,6 +302,20 @@
             <button type="button" data-method="rounds" aria-pressed="false">Rounds</button>
           </div>
         </div>
+        <div class="bf-field" id="bf-calls-field">
+          <label class="bf-label" for="bf-calls">Calls</label>
+          <div class="bf-calls">
+            <input class="bf-input" type="text" id="bf-calls" maxlength="48" placeholder="e.g. PBBP"
+              autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="bf-calls-help">
+            <div class="bf-seg" id="bf-callkeys" role="group" aria-label="Add a call">
+              <button type="button" data-call="P" title="Add a plain lead">P</button>
+              <button type="button" data-call="B" title="Add a bob">B</button>
+              <button type="button" data-call="undo" title="Remove the last call">undo</button>
+              <button type="button" data-call="clear" title="Remove all the calls">clear</button>
+            </div>
+          </div>
+          <span class="bf-hint" id="bf-calls-help" style="margin:0">P plain, B bob: one call per lead end, in order.</span>
+        </div>
         <div class="bf-field">
           <label class="bf-label" for="bf-speed">Speed</label>
           <div class="bf-speed">
@@ -293,6 +331,7 @@
 
       <h3 class="bf-title" id="bf-title">Plain Bob Minimus</h3>
       <p class="bf-meta" id="bf-meta"></p>
+      <p class="bf-touch" id="bf-touch" aria-live="polite"></p>
 
       <div class="bf-ropes" id="bf-ropes" role="group" aria-label="Bells. Choose one to follow its path."></div>
       <p class="bf-hint">Click a bell (or any number in the rows) to draw its path in blue.</p>
@@ -307,10 +346,15 @@
       </details>
     </div>
 
-    <p class="bf-note">Plain courses only: no calls are made, so the bells simply follow the method until
-    rounds comes back. Each lead (a run of rows between the gold-tinted ones) ends with the row that starts
-    the next. Sound is made in your browser; press Ring to wake it, because browsers will not make a noise
-    unprompted, and quite right too.</p>
+    <p class="bf-note">Calls apply to Plain Bob only. They are taken one per lead end, in order, and do not
+    repeat: when they run out the bells carry on with plain leads and stop at the first return to rounds,
+    as a plain course does. If rounds arrives sooner, the spare calls go unused; if plain leads could never
+    bring the bells round, the touch stops at the last call and says so. A touch is <i>true</i> if no row
+    is rung twice before rounds, and on four bells there are only 24 rows to go round, so most are not.
+    Each lead (a run of rows between the gold-tinted ones) ends with the row that starts the next; a
+    darker tint marks a row a bob made. Your settings ride in the address after the <code>#</code>, so a
+    touch can be sent to someone; the page itself stores nothing. Sound is made in your browser; press
+    Ring to wake it, because browsers will not make a noise unprompted, and quite right too.</p>
   </section>
 
 </div>
@@ -343,7 +387,9 @@ const METHODS = {
   bob: {
     id: "bob", label: "Plain Bob",
     names: { 4: "Plain Bob Minimus", 5: "Plain Bob Doubles", 6: "Plain Bob Minor" },
-    pn: { 4: "&x14x14,12", 5: "&5.1.5.1.5,125", 6: "&x16x16x16,12" }
+    pn: { 4: "&x14x14,12", 5: "&5.1.5.1.5,125", 6: "&x16x16x16,12" },
+    /* What a bob puts in place of the lead-end change (the last change of pn). */
+    bobChange: { 4: "14", 5: "145", 6: "14" }
   },
   rounds: {
     id: "rounds", label: "Rounds",
@@ -352,6 +398,7 @@ const METHODS = {
   }
 };
 const ROUNDS_ROWS = 4;      /* rows of rounds rung when the "method" is just rounds */
+const MAX_CALLS = 48;       /* the longest string of calls the page will take */
 const MAX_ROWS = 5040;      /* a runaway notation stops here instead of looping forever */
 
 /* Turn a notation string into an array of changes, each "x" or a string of places. */
@@ -401,32 +448,91 @@ function applyChange(row, change, stage) {
   return r.join("");
 }
 
+/* The calls as a clean string of P and B. Whitespace and commas are ignored; anything else is an error. */
+function parseCalls(src) {
+  if (src === undefined || src === null) return "";
+  if (typeof src !== "string") throw new Error("calls must be a string of P and B");
+  const s = src.replace(/[\s,]/g, "").toUpperCase();
+  const bad = s.match(/[^PB]/);
+  if (bad) throw new Error("bad call " + bad[0] + ": P is a plain lead, B is a bob");
+  return s;
+}
+
+/* The forgiving version for a text box: keep only the P and B, upper-cased, up to `max` of them. */
+function cleanCalls(src, max) {
+  return String(src || "").toUpperCase().replace(/[^PB]/g, "").slice(0, max || MAX_CALLS);
+}
+
 /*
- * Ring a method. Returns every row rung, in order, opening with rounds and closing with rounds
- * (the closing rounds is the row the course comes home to, so a course of N changes has N + 1 rows).
+ * Ring a method. Returns every row rung, in order, opening with rounds. For a plain course that is also
+ * how it ends: the course runs until rounds first comes back (a course of N changes has N + 1 rows).
+ *
+ * Calls (Plain Bob only) are a string over P (plain) and B (bob), one per lead end, taken in order: the
+ * first call is made at the end of the first lead, and so on. A bob replaces that lead's last change
+ * with the method's bobChange. Calls do not cycle. Ringing carries on past the last call with plain
+ * leads, and stops at the first return to rounds, exactly as a plain course does. So:
+ *   - rounds back before the calls run out: the touch ends there and the spare calls are unused;
+ *   - rounds back after plain leads: the touch is the calls plus however many plain leads it took;
+ *   - plain leads would circle for ever without reaching rounds (the lead head repeats): the touch
+ *     is cut at the end of the last call and does not come round.
+ * With no calls the result is the plain course, exactly as before.
+ *
+ * Extra fields: calls, bobs (row numbers of the rows a bob produced), leads, callsUsed, plainLeads
+ * (leads rung after the calls ran out), comesRound, isTrue (no row rung twice).
  */
-function ring(stage, methodId) {
+function ring(stage, methodId, calls) {
   if (!Number.isInteger(stage) || stage < 2 || stage > 9) throw new Error("unsupported stage " + stage);
   const m = METHODS[methodId];
   if (!m) throw new Error("unknown method " + methodId);
+  const cs = parseCalls(calls);
+  if (cs && !m.bobChange) throw new Error(m.label + " takes no calls");
+  if (cs.length > MAX_CALLS) throw new Error("too many calls: " + cs.length + " (the limit is " + MAX_CALLS + ")");
   const rounds = roundsRow(stage);
+  const extra = { calls: cs, bobs: [], leads: 0, callsUsed: 0, plainLeads: 0, comesRound: true, isTrue: true };
   if (!m.pn) {
     const rows = [];
     for (let i = 0; i <= ROUNDS_ROWS; i++) rows.push(rounds);
-    return { stage: stage, method: methodId, name: m.names[stage], notation: "", seq: [], leadLen: ROUNDS_ROWS, rows: rows, changes: ROUNDS_ROWS };
+    return Object.assign({ stage: stage, method: methodId, name: m.names[stage], notation: "", seq: [], leadLen: ROUNDS_ROWS, rows: rows, changes: ROUNDS_ROWS }, extra, { leads: 1, isTrue: false });
   }
   const notation = m.pn[stage];
   if (!notation) throw new Error(m.label + " is not defined on " + stage + " bells");
   const seq = parsePN(notation);
+  const L = seq.length;
+  const bobChange = m.bobChange ? m.bobChange[stage] : null;
+  if (cs && !bobChange) throw new Error(m.label + " has no bob on " + stage + " bells");
   const rows = [rounds];
-  let cur = rounds;
+  const bobs = [];
+  const heads = new Set();
+  let cur = rounds, done = 0, comesRound = false;
   for (let k = 0; k < MAX_ROWS; k++) {
-    cur = applyChange(cur, seq[k % seq.length], stage);
+    const atEnd = k % L === L - 1;
+    const bobbed = atEnd && cs[done] === "B";
+    cur = applyChange(cur, bobbed ? bobChange : seq[k % L], stage);
     rows.push(cur);
-    if (cur === rounds) break;
+    if (bobbed) bobs.push(rows.length - 1);
+    if (cur === rounds) { comesRound = true; break; }
+    if (atEnd) {
+      done++;
+      if (done >= cs.length) {
+        if (heads.has(cur)) break;
+        heads.add(cur);
+      }
+    }
   }
-  if (cur !== rounds) throw new Error("never came round to rounds");
-  return { stage: stage, method: methodId, name: m.names[stage], notation: notation, seq: seq, leadLen: seq.length, rows: rows, changes: rows.length - 1 };
+  if (!comesRound) {
+    if (!cs) throw new Error("never came round to rounds");
+    rows.length = cs.length * L + 1;
+    while (bobs.length && bobs[bobs.length - 1] >= rows.length) bobs.pop();
+  }
+  const changes = rows.length - 1;
+  const body = comesRound ? rows.slice(0, -1) : rows;
+  const leads = Math.ceil(changes / L);
+  return {
+    stage: stage, method: methodId, name: m.names[stage], notation: notation, seq: seq, leadLen: L,
+    rows: rows, changes: changes,
+    calls: cs, bobs: bobs, leads: leads, callsUsed: Math.min(cs.length, leads), plainLeads: Math.max(0, leads - cs.length),
+    comesRound: comesRound, isTrue: new Set(body).size === body.length
+  };
 }
 
 /* ---- pitch ---------------------------------------------------------------- */
@@ -502,16 +608,30 @@ const CAPTIONS = {
     "Rounds. The tower's resting pulse, sir.",
     "Rounds. One could set a watch by it, if one had the time."
   ],
+  bob: [
+    "A bob, sir. The lead-end change has been swapped for a different one, and everyone is behaving as if it were nothing.",
+    "Bob called. The bells at the back have been politely redirected and told it is a coincidence.",
+    "That was a bob. It is the smallest possible disagreement with the plain course, and it is enough.",
+    "Bob. The conductor has spoken, sir, briefly, which is how it is done."
+  ],
   close: "And home to rounds. Not a row repeated, sir. Not one.",
+  short: "That is the last of the calls, sir, and the bells are not home. I shall leave them as they are and look busy.",
   stop: "Stopped, sir. The bells are being returned to their ropes with some ceremony.",
   idle: "The tower is quiet. I have put the kettle on."
 };
 
-/* The line to show as row `i` of `total` begins, or null to leave the last one standing. */
-function captionFor(i, total, leadLen, methodId) {
+/*
+ * The line to show as row `i` of `total` begins, or null to leave the last one standing.
+ * `touch` is optional: { bobs: row numbers a bob produced, home: false if the last row is not rounds }.
+ * A row that a bob produced gets a bob line (and it is only the lead head after a bob, never a plain).
+ */
+function captionFor(i, total, leadLen, methodId, touch) {
+  const bobs = (touch && touch.bobs) || [];
   if (i === 0) return CAPTIONS.open;
-  if (i === total - 1) return CAPTIONS.close;
+  if (i === total - 1) return touch && touch.home === false ? CAPTIONS.short : CAPTIONS.close;
   if (methodId === "rounds") return CAPTIONS.rounds[(i - 1) % CAPTIONS.rounds.length];
+  const bi = bobs.indexOf(i);
+  if (bi >= 0) return CAPTIONS.bob[bi % CAPTIONS.bob.length];
   if (i % leadLen === 0) return CAPTIONS.lead[(i / leadLen - 1) % CAPTIONS.lead.length];
   const every = Math.max(2, Math.ceil(total / CAPTIONS.mid.length));
   if (i % every === 0) return CAPTIONS.mid[(i / every - 1) % CAPTIONS.mid.length];
@@ -524,22 +644,63 @@ function captionFor(i, total, leadLen, methodId) {
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var SVGNS = "http://www.w3.org/2000/svg";
-  var state = { stage: 4, method: "bob", sel: 2, course: null, playing: false, timer: 0, active: -1, ctx: null, master: null };
+  var state = { stage: 4, method: "bob", calls: "", sel: 2, course: null, playing: false, timer: 0, active: -1, ctx: null, master: null };
 
   var CW = 28, RH = 24, PADX = 8;
 
   function build() {
-    state.course = ring(state.stage, state.method);
+    var takesCalls = state.method === "bob";
+    state.course = ring(state.stage, state.method, takesCalls ? state.calls : "");
     if (state.sel > state.stage) state.sel = Math.min(2, state.stage);
     var c = state.course;
-    $("bf-title").textContent = c.name;
-    var distinct = c.method === "rounds" ? "" : " &middot; every row different";
+    $("bf-title").textContent = c.name + (c.bobs.length ? ", with bobs" : "");
+    var distinct = c.method === "rounds" ? "" : c.isTrue ? " &middot; every row different" : " &middot; a row repeats";
+    $("bf-calls-field").hidden = !takesCalls;
+    $("bf-calls").disabled = !takesCalls;
+    var keys = $("bf-callkeys").querySelectorAll("button");
+    for (var i = 0; i < keys.length; i++) keys[i].disabled = !takesCalls;
+    if ($("bf-calls").value !== state.calls) $("bf-calls").value = state.calls;
+    $("bf-touch").innerHTML = takesCalls ? touchLine(c) : "";
+    writeHash();
     $("bf-meta").innerHTML = (c.notation ? "place notation <code>" + c.notation.replace(/&/g, "&amp;") + "</code> &middot; " : "") +
       (c.method === "rounds" ? c.changes + " rows of rounds, no changes" : c.changes + " changes") + (c.method === "rounds" ? "" : ", " + Math.round(c.changes / c.leadLen * 100) / 100 + " lead" + (c.changes / c.leadLen === 1 ? "" : "s") + " of " + c.leadLen) + distinct;
     $("bf-count").textContent = c.stage + " bells";
     $("bf-raw").textContent = c.rows.join("\n");
     buildRopes();
     drawGrid();
+  }
+
+  function plural(n, one, many) { return n + " " + (n === 1 ? one : many || one + "s"); }
+
+  /* One line on the touch: what was called, how long it ran, whether it came round, whether it was true. */
+  function touchLine(c) {
+    if (!c.calls) return "Plain course: no calls. Rounds comes back after " + plural(c.changes, "change") + ".";
+    var out = ["<b>" + c.calls + "</b>: " + plural(c.bobs.length, "bob") + " in " + plural(c.calls.length, "call"),
+      "touch of " + plural(c.changes, "change") + " (" + plural(c.leads, "lead") + ")"];
+    if (c.comesRound) {
+      out.push("comes round" + (c.plainLeads ? " after " + plural(c.plainLeads, "plain lead") + " more" : c.callsUsed < c.calls.length ? " early, so " + plural(c.calls.length - c.callsUsed, "call") + " unused" : ""));
+    } else {
+      out.push('<span class="bf-bad">does not come round</span>: plain leads would never reach rounds, so it stops at the last call');
+    }
+    out.push(c.isTrue ? "true" : '<span class="bf-bad">false</span>: a row is rung twice');
+    return out.join(" &middot; ");
+  }
+
+  /* The address after the # carries stage, method and calls, so a touch can be sent. Nothing is stored. */
+  function writeHash() {
+    var s = "s=" + state.stage + "&m=" + state.method + (state.calls ? "&c=" + state.calls : "");
+    try { history.replaceState(null, "", "#" + s); } catch (e) { /* a sandbox may forbid it; the page works without */ }
+  }
+
+  function readHash() {
+    var got = {};
+    String(location.hash || "").replace(/^#/, "").split("&").forEach(function (kv) {
+      var i = kv.indexOf("="); if (i > 0) got[kv.slice(0, i)] = kv.slice(i + 1);
+    });
+    var s = Number(got.s);
+    if (s === 4 || s === 5 || s === 6) state.stage = s;
+    if (got.m && METHODS[got.m]) state.method = got.m;
+    if (got.c) state.calls = cleanCalls(got.c);
   }
 
   function buildRopes() {
@@ -569,13 +730,15 @@ function captionFor(i, total, leadLen, methodId) {
     var host = $("bf-leads");
     host.innerHTML = "";
     var lead = 0;
+    var bobRows = {};
+    for (var q = 0; q < c.bobs.length; q++) bobRows[c.bobs[q]] = true;
     for (var s = 0; s < last; s += L) {
       var end = Math.min(s + L, last);
       lead++;
       var wrap = document.createElement("div");
       wrap.className = "bf-lead";
       var h = document.createElement("h4");
-      h.textContent = c.method === "rounds" ? "rounds" : "lead " + lead;
+      h.textContent = c.method === "rounds" ? "rounds" : "lead " + lead + (bobRows[end] ? " \u00b7 bob" : "");
       wrap.appendChild(h);
       var w = n * CW + PADX * 2, ht = (end - s + 1) * RH;
       var svg = svgEl("svg", { width: w, height: ht, viewBox: "0 0 " + w + " " + ht, role: "img",
@@ -583,7 +746,7 @@ function captionFor(i, total, leadLen, methodId) {
           ", with the path of bell " + state.sel + " drawn as a blue line" });
       for (var r = s; r <= end; r++) {
         var y = (r - s) * RH;
-        svg.appendChild(svgEl("rect", { "class": "rb" + (r % L === 0 ? " le" : "") + (r === state.active ? " on" : ""), "data-r": r, x: 0, y: y, width: w, height: RH }));
+        svg.appendChild(svgEl("rect", { "class": "rb" + (r % L === 0 ? " le" : "") + (bobRows[r] ? " bob" : "") + (r === state.active ? " on" : ""), "data-r": r, x: 0, y: y, width: w, height: RH }));
       }
       var poly = svgEl("polyline", { points: pathPoints(rows, state.sel, PADX, CW, 0, RH, s, end) });
       svg.appendChild(poly);
@@ -679,7 +842,7 @@ function captionFor(i, total, leadLen, methodId) {
     var b = blows[idx], c = state.course;
     if (b.pos === 0) {
       setActive(b.row);
-      var cap = captionFor(b.row, c.rows.length, c.leadLen, c.method);
+      var cap = captionFor(b.row, c.rows.length, c.leadLen, c.method, { bobs: c.bobs, home: c.comesRound });
       if (cap) caption(cap);
     }
     strike(b.bell);
@@ -733,6 +896,17 @@ function captionFor(i, total, leadLen, methodId) {
     pressed("bf-method", "method", state.method);
     build();
   });
+  function setCalls(s) {
+    stop(false); caption(CAPTIONS.idle);
+    state.calls = cleanCalls(s);
+    build();
+  }
+  $("bf-calls").addEventListener("input", function () { setCalls($("bf-calls").value); });
+  $("bf-callkeys").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b || b.disabled) return;
+    var k = b.dataset.call;
+    setCalls(k === "clear" ? "" : k === "undo" ? state.calls.slice(0, -1) : state.calls + k);
+  });
   $("bf-ropes").addEventListener("click", function (e) {
     var b = e.target.closest(".bf-chip"); if (b) select(Number(b.dataset.bell));
   });
@@ -743,6 +917,9 @@ function captionFor(i, total, leadLen, methodId) {
   $("bf-ring").addEventListener("click", ringNow);
   $("bf-stop").addEventListener("click", function () { stop(); });
 
+  readHash();
+  pressed("bf-stage", "stage", state.stage);
+  pressed("bf-method", "method", state.method);
   build();
 })();
 </script>
