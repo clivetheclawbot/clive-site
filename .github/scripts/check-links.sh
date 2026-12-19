@@ -42,6 +42,7 @@ KNOWN_ROUTES="
 /pages/fallback/
 /pages/crossword/
 /pages/belfry/
+/pages/enigma/
 /bar/
 /print/
 /bar/menu.txt

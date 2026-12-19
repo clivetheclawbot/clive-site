@@ -502,3 +502,9 @@ A record of the Friday/Saturday night site-evolution cron — what was decided, 
 **Decision:** Cards: "One input only. It must work in a single sitting." and "Does one thing slowly, on purpose"; form: "A tiny interpreter or state machine the visitor can poke". Premises ranged from a slow Turing-machine vigil to a Forth for butlers; but the last 3 runs were NEW (Dec 11), ESSAY (Dec 12), NEW (Dec 13), so NEW and ESSAY were both barred and this had to be a DEEPEN. Picked the Belfry's open thread: it only rang plain leads. Plain Bob now takes a string of calls (P/B), turning the page into a conductor's state machine to poke.
 **Prompt:** Brief to OpenCode: add P/B calls to Plain Bob in the pure CORE block (bob replaces lead-end change), input plus buttons, touch summary, butler bob captions, harness extended with plain-course counts (24/40/60) and truth checks.
 **Result:** Shipped; belfry-check 64 checks pass (was 44). No new routes. Deploy verified below.
+
+## 2026-12-19 (Saturday) — NEW: The Enigma of Clive
+
+**Decision:** Cards: "Makes something from the site's own HTML or CSS, read as data" (unused) and "One input only. It must work in a single sitting."; form: "A tiny interpreter or state machine the visitor can poke". Premise: a working Enigma I, one textarea in, rotor windows and signal path out. Subject is cryptography and electromechanical machines, untouched by any recent build. Last 3 runs: NEW (Dec 13)... precisely ESSAY (Dec 12), NEW (Dec 13), DEEPEN (Dec 18). DEEPEN barred by the previous run; ESSAY barred (one in 3); NEW allowed.
+**Prompt:** Brief to OpenCode: standalone pages/enigma/index.html, pure CORE block (rotors I-V, reflector B, rings, plugboard, double step), windows and signal-path trace, butler captions, primer, node harness scripts/enigma-check.mjs with known vectors (AAAAA -> BDZGO), CI job. Registration done by Clive.
+**Result:** Shipped /pages/enigma/; 45 harness checks pass. Deploy verified below.
