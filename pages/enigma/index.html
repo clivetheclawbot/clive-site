@@ -1,0 +1,819 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Enigma of Clive — clive.kieranajp.uk</title>
+<meta name="theme-color" content="#0b0d10">
+<meta name="description" content="The Enigma Machine, Butler Edition. A working three-rotor Enigma I: type a message and it is enciphered as you go. Choose rotors, ring settings, start letters and plugboard pairs, and watch the signal's path. Nothing is stored or sent.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f1f17'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23e0ae5a' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23e0ae5a'/%3E%3C/svg%3E">
+<!--
+  The Enigma of Clive (The Enigma Machine, Butler Edition). An Enigma I, the
+  three-rotor machine of the German armed forces: rotors I to V with their
+  historical wirings, reflector B, ring settings, start positions, a plugboard,
+  and the double step of the middle rotor, which is the part everyone gets wrong.
+  Each key press steps the rotors first, then sends the signal through the
+  plugboard, right, middle and left rotors, the reflector, back through left,
+  middle and right, and the plugboard again.
+  Everything is inline and nothing is fetched, stored or sent anywhere, so the
+  page works offline once loaded.
+  The pure logic lives in the script with id "core" and is loaded verbatim by
+  scripts/enigma-check.mjs. The second script is the DOM.
+  Like the Belfry, this page keeps its own chrome in a local token mirror
+  (en- prefix) instead of wearing the house layout.
+-->
+<style>
+  :root {
+    --en-bg: #0b0d10;
+    --en-soft: #10131a;
+    --en-lift: #141821;
+    --en-line: #1e232c;
+    --en-line-soft: #171c24;
+    --en-text: #e7e5e0;
+    --en-dim: #b3b8c0;
+    --en-muted: #949ca8;
+    --en-brass: #e0ae5a;
+    --en-brass-dim: #a9813d;
+    --en-good: #5fbf7a;
+    --en-bad: #e06a5a;
+    --en-felt: #0e1d15;
+    --en-felt-hi: #12261b;
+    --en-felt-line: #214534;
+    --en-blue: #6fa8ff;
+    --en-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --en-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; color-scheme: dark; }
+  body {
+    margin: 0;
+    background: var(--en-bg);
+    color: var(--en-text);
+    font-family: var(--en-sans);
+    font-size: 17px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--en-brass); text-decoration: none; border-bottom: 1px solid rgba(224,174,90,.3); }
+  a:hover { border-bottom-color: var(--en-brass); }
+  code {
+    font-family: var(--en-mono); font-size: .85em;
+    background: rgba(255,255,255,.045); padding: .08em .35em; border-radius: 3px;
+  }
+  :focus-visible { outline: 2px solid var(--en-brass); outline-offset: 3px; }
+
+  .en-wrap { max-width: 66rem; margin: 0 auto; padding: 0 1.25rem 4rem; }
+
+  .en-topbar {
+    border-bottom: 1px solid var(--en-line-soft);
+    background: rgba(11,13,16,.65);
+    font-family: var(--en-mono);
+    font-size: .73rem;
+    letter-spacing: .04em;
+    color: var(--en-muted);
+  }
+  .en-topbar .inner {
+    max-width: 66rem; margin: 0 auto; padding: .7rem 1.25rem;
+    display: flex; flex-wrap: wrap; gap: .35rem 1.4rem; align-items: baseline;
+  }
+  .en-topbar b { color: var(--en-dim); font-weight: 500; }
+  .en-topbar .en-spacer { margin-left: auto; }
+  .en-dot {
+    display: inline-block; width: .45rem; height: .45rem;
+    margin-right: .45rem; border-radius: 50%;
+    background: var(--en-brass);
+    box-shadow: 0 0 0 3px rgba(224,174,90,.14);
+    vertical-align: .04em;
+  }
+
+  .en-hero { padding: clamp(2.5rem, 7vw, 4rem) 0 1rem; }
+  .en-kicker { margin: 0 0 .7rem; font-family: var(--en-mono); font-size: .75rem; letter-spacing: .14em; text-transform: uppercase; color: var(--en-brass); }
+  .en-hero h1 {
+    margin: 0;
+    font-size: clamp(2.4rem, 8vw, 3.6rem);
+    font-weight: 600; letter-spacing: -0.04em; line-height: 1;
+  }
+  .en-hero h1 em { font-style: normal; color: var(--en-brass); }
+  .en-lede { color: var(--en-dim); max-width: 60ch; margin: 1.3rem 0 0; }
+
+  section { padding: 1.6rem 0 .6rem; }
+  .en-eyebrow {
+    display: flex; align-items: baseline; gap: .6rem;
+    font-size: 1.05rem; font-weight: 600; color: var(--en-muted);
+    margin: 0 0 1rem;
+  }
+  .en-eyebrow .en-count { color: var(--en-brass); letter-spacing: .06em; font-family: var(--en-mono); font-size: .85rem; font-weight: 400; }
+
+  /* primer */
+  .en-primer { display: grid; gap: 1.2rem 2.4rem; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); max-width: 60rem; }
+  .en-primer p { margin: 0; color: var(--en-dim); font-size: .95rem; }
+  .en-primer h3 { margin: 0 0 .35rem; font-family: var(--en-mono); font-size: .75rem; letter-spacing: .14em; text-transform: uppercase; color: var(--en-brass); font-weight: 500; }
+  .en-rule {
+    margin: 1.4rem 0 0; max-width: 60rem; padding: 1rem 1.2rem;
+    border-left: 2px solid var(--en-brass);
+    background: linear-gradient(90deg, rgba(224,174,90,.07), transparent 75%);
+    color: var(--en-text); font-size: .98rem;
+  }
+  .en-rule b { color: var(--en-brass); font-weight: 600; }
+  .en-rule .en-eg { display: block; margin-top: .5rem; font-family: var(--en-mono); font-size: .85rem; color: var(--en-dim); }
+
+  /* the machine: green felt, brass fittings */
+  .en-felt {
+    background: radial-gradient(120% 90% at 50% 0%, var(--en-felt-hi), var(--en-felt) 70%);
+    border: 1px solid var(--en-felt-line);
+    border-radius: 8px;
+    padding: 1.2rem 1.3rem 1.4rem;
+    box-shadow: inset 0 0 0 4px rgba(11,13,16,.35);
+  }
+  .en-label { display: block; font-family: var(--en-mono); font-size: .68rem; letter-spacing: .14em; text-transform: uppercase; color: var(--en-muted); }
+  .en-field { display: flex; flex-direction: column; gap: .35rem; }
+
+  textarea.en-msg {
+    width: 100%; min-height: 7.5rem; resize: vertical;
+    font: inherit; font-family: var(--en-mono); font-size: .95rem; line-height: 1.5;
+    color: var(--en-text); background: rgba(11,13,16,.55);
+    border: 1px solid var(--en-felt-line); border-radius: 4px;
+    padding: .7rem .85rem;
+  }
+  textarea.en-msg::placeholder { color: var(--en-muted); }
+
+  .en-settings { margin: 1.2rem 0 0; display: grid; gap: .7rem 1.2rem; grid-template-columns: max-content repeat(3, 5.2rem); align-items: center; }
+  .en-settings .en-colhead { font-family: var(--en-mono); font-size: .66rem; letter-spacing: .12em; text-transform: uppercase; color: var(--en-muted); text-align: center; }
+  .en-settings .en-rowhead { font-family: var(--en-mono); font-size: .68rem; letter-spacing: .14em; text-transform: uppercase; color: var(--en-muted); }
+  .en-select, .en-input {
+    font: inherit; font-family: var(--en-mono); font-size: .9rem;
+    color: var(--en-text); background: rgba(11,13,16,.55);
+    border: 1px solid var(--en-felt-line); border-radius: 4px;
+    padding: .42rem .5rem; width: 100%;
+  }
+  .en-select { text-align: center; text-align-last: center; cursor: pointer; }
+  .en-input { letter-spacing: .12em; text-transform: uppercase; max-width: 22rem; }
+  .en-input::placeholder { letter-spacing: .04em; text-transform: none; color: var(--en-muted); }
+  .en-plugrow { margin: 1rem 0 0; }
+  .en-hint { font-size: .8rem; color: var(--en-muted); margin: .35rem 0 0; }
+  .en-err { margin: .9rem 0 0; font-family: var(--en-mono); font-size: .8rem; color: var(--en-bad); }
+  .en-err[hidden] { display: none; }
+
+  .en-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1.2rem 0 0; }
+  .en-btn {
+    font: inherit; font-family: var(--en-mono); font-size: .8rem; letter-spacing: .04em;
+    color: var(--en-text); background: var(--en-lift);
+    border: 1px solid var(--en-line); border-radius: 4px;
+    padding: .55rem 1.1rem; cursor: pointer;
+  }
+  .en-btn:hover:not(:disabled) { border-color: var(--en-brass-dim); color: var(--en-brass); }
+  .en-btn:disabled { opacity: .4; cursor: default; }
+
+  #en-caption {
+    min-height: 3.3rem; margin: 1.2rem 0 1.1rem; padding: .8rem 1.1rem;
+    border-left: 2px solid var(--en-brass);
+    background: rgba(11,13,16,.4);
+    font-size: .98rem; color: var(--en-text); font-style: italic;
+  }
+
+  .en-panel { background: rgba(11,13,16,.38); border: 1px solid var(--en-felt-line); border-radius: 4px; padding: .8rem 1rem 1rem; margin: 0 0 1.1rem; }
+  .en-panel h4 { margin: 0 0 .5rem; font-family: var(--en-mono); font-size: .68rem; letter-spacing: .14em; text-transform: uppercase; font-weight: 500; color: var(--en-muted); }
+
+  #en-out { margin: 0; min-height: 2.6rem; font-family: var(--en-mono); font-size: 1.25rem; letter-spacing: .12em; line-height: 1.7; color: var(--en-brass); word-break: break-word; }
+  #en-out .en-empty { color: var(--en-muted); letter-spacing: .02em; font-size: .9rem; font-style: italic; }
+  .en-meta { margin: .4rem 0 0; font-family: var(--en-mono); font-size: .76rem; color: var(--en-muted); }
+  .en-meta b { color: var(--en-brass); font-weight: 500; }
+
+  /* the rotor windows */
+  .en-windows { display: flex; flex-wrap: wrap; gap: .9rem; align-items: flex-start; }
+  .en-win { text-align: center; }
+  .en-win .en-slot {
+    width: 4rem; height: 4.4rem; display: flex; align-items: center; justify-content: center;
+    font-family: var(--en-mono); font-size: 2.3rem; font-weight: 600; color: var(--en-text);
+    background: linear-gradient(180deg, #05070a, #10131a 50%, #05070a);
+    border: 1px solid var(--en-brass-dim); border-radius: 5px;
+    box-shadow: inset 0 0 10px rgba(0,0,0,.7);
+    transition: color .15s, box-shadow .15s;
+  }
+  .en-win.en-stepped .en-slot { color: var(--en-brass); box-shadow: inset 0 0 10px rgba(0,0,0,.7), 0 0 0 3px rgba(224,174,90,.18); }
+  .en-win .en-wname { margin-top: .3rem; font-family: var(--en-mono); font-size: .66rem; letter-spacing: .1em; text-transform: uppercase; color: var(--en-muted); }
+  .en-win .en-wflag { min-height: 1.1rem; font-family: var(--en-mono); font-size: .66rem; color: var(--en-brass); }
+  .en-stepline { margin: .9rem 0 0; font-size: .92rem; color: var(--en-dim); }
+
+  /* the signal path */
+  .en-path { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem .15rem; }
+  .en-path li { display: flex; align-items: center; }
+  .en-path li:not(:last-child)::after { content: "\2192"; color: var(--en-muted); margin: 0 .35rem; font-family: var(--en-mono); }
+  .en-path .en-node { text-align: center; min-width: 3.3rem; padding: .25rem .4rem .3rem; border: 1px solid var(--en-felt-line); border-radius: 4px; background: rgba(11,13,16,.5); }
+  .en-path .en-pv { display: block; font-family: var(--en-mono); font-size: 1.15rem; font-weight: 600; color: var(--en-text); line-height: 1.3; }
+  .en-path .en-pl { display: block; font-family: var(--en-mono); font-size: .58rem; letter-spacing: .06em; text-transform: uppercase; color: var(--en-muted); line-height: 1.2; }
+  .en-path .en-turn { border-color: var(--en-blue); }
+  .en-path .en-turn .en-pv { color: var(--en-blue); }
+  .en-path .en-ends .en-pv { color: var(--en-brass); }
+  .en-path-empty { margin: 0; color: var(--en-muted); font-size: .9rem; font-style: italic; }
+
+  /* recent letters */
+  .en-hist { display: flex; flex-wrap: wrap; gap: .4rem; }
+  .en-hist button {
+    font: inherit; font-family: var(--en-mono); font-size: .76rem; letter-spacing: .02em;
+    color: var(--en-dim); background: rgba(11,13,16,.5);
+    border: 1px solid var(--en-felt-line); border-radius: 4px;
+    padding: .3rem .55rem; cursor: pointer; text-align: left;
+  }
+  .en-hist button:hover { color: var(--en-brass); }
+  .en-hist button[aria-pressed="true"] { color: var(--en-brass); border-color: var(--en-brass-dim); background: rgba(224,174,90,.12); }
+  .en-hist .en-hn { color: var(--en-muted); margin-right: .45rem; }
+  .en-hist .en-hs { color: var(--en-muted); margin-left: .45rem; }
+
+  .en-note { max-width: 62ch; color: var(--en-muted); font-size: .85rem; margin: 1.2rem 0 0; }
+
+  footer {
+    border-top: 1px solid var(--en-line-soft);
+    padding: 1.6rem 1.25rem 3rem; text-align: center;
+    font-family: var(--en-mono); font-size: .75rem; color: var(--en-muted);
+  }
+  @media (max-width: 30rem) {
+    .en-settings { grid-template-columns: max-content repeat(3, minmax(3.6rem, 1fr)); gap: .6rem .6rem; }
+    .en-win .en-slot { width: 3.3rem; height: 3.8rem; font-size: 1.9rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="en-topbar">
+  <div class="inner">
+    <span><span class="en-dot" aria-hidden="true"></span>the enigma of clive</span>
+    <span><b>model</b> Enigma I</span>
+    <span><b>stores</b> nothing</span>
+    <span class="en-spacer"><a href="https://clive.kieranajp.uk/">clive.kieranajp.uk</a></span>
+  </div>
+</div>
+
+<div class="en-wrap">
+
+  <header class="en-hero">
+    <p class="en-kicker">The Enigma Machine, Butler Edition</p>
+    <h1>The Enigma of Clive<em>.</em></h1>
+    <p class="en-lede">A working German cipher machine, with a butler. Type a message and it is
+    enciphered as you go, letter by letter, by the real wiring. Put the output back through at the same
+    settings and your own words come out again.</p>
+  </header>
+
+  <section aria-labelledby="en-primer-h">
+    <h2 class="en-eyebrow" id="en-primer-h">What is this, exactly?</h2>
+    <div class="en-primer">
+      <div>
+        <h3>What it was</h3>
+        <p>A cipher machine used by the German armed forces from the 1930s until 1945. It looks like a
+        typewriter with a panel of lamps above the keys: press a letter and a different letter lights up.
+        Write down the lit letters, send them by radio, and the person at the other end, with the same
+        machine set the same way, types them in and reads the message off the lamps. Allied codebreakers
+        at Bletchley Park spent the war reading a great many of them.</p>
+      </div>
+      <div>
+        <h3>How it scrambled</h3>
+        <p>Between key and lamp the current ran through three wired <b>rotors</b>, bounced off a fixed
+        <b>reflector</b>, and came back through the rotors by another route. Each key press first turned
+        the right-hand rotor one notch (now and then the middle and left ones too), so the same letter typed
+        twice came out as two different letters. A <b>plugboard</b> on the front swapped pairs of
+        letters on the way in and again on the way out.</p>
+      </div>
+      <div>
+        <h3>The settings</h3>
+        <p>Which three of the five rotors, in what order; the <b>ring</b> setting (how each rotor&rsquo;s
+        wiring sits against its lettered ring); the three starting letters in the windows; and the
+        plugboard pairs. That comes to about 159 quintillion combinations of rotor order, start letters and
+        plugs alone. Everything here is Enigma I with reflector B, and nothing on this page is sent anywhere.</p>
+      </div>
+    </div>
+    <p class="en-rule"><b>No letter ever encrypts to itself.</b> The reflector pairs the contacts off, so
+    the current always comes back out at a different letter from the one it went in at: A can become
+    anything but A. It sounds like a harmless quirk. It was the crack in the door. If you suspect a message
+    contains a certain word, say <code>WETTERBERICHT</code> (weather report), you slide it along the
+    ciphertext and discard every position where a letter of the guess would land on the same letter. What is
+    left is a short list of places to look, and a short list was all a codebreaker needed.
+    <span class="en-eg">The reflector is why the machine decodes itself, and also why it can never say A for A. One design choice, both consequences.</span></p>
+  </section>
+
+  <section aria-labelledby="en-play-h">
+    <h2 class="en-eyebrow" id="en-play-h">The machine <span class="en-count" id="en-count"></span></h2>
+
+    <div class="en-felt">
+      <noscript><p>The machine needs JavaScript to turn its rotors, sir. It has no other source of power.</p></noscript>
+
+      <div class="en-field">
+        <label class="en-label" for="en-msg">Message</label>
+        <textarea class="en-msg" id="en-msg" rows="5" maxlength="6000" spellcheck="false" autocomplete="off"
+          placeholder="Type here. Letters only: spaces and punctuation are dropped, as the operators did."></textarea>
+      </div>
+
+      <div class="en-settings" role="group" aria-label="Machine settings">
+        <span></span>
+        <span class="en-colhead">Left</span>
+        <span class="en-colhead">Middle</span>
+        <span class="en-colhead">Right</span>
+
+        <span class="en-rowhead" id="en-rotors-l">Rotor</span>
+        <select class="en-select" id="en-rot-0" aria-label="Left rotor" aria-describedby="en-rotors-l"></select>
+        <select class="en-select" id="en-rot-1" aria-label="Middle rotor" aria-describedby="en-rotors-l"></select>
+        <select class="en-select" id="en-rot-2" aria-label="Right rotor" aria-describedby="en-rotors-l"></select>
+
+        <span class="en-rowhead" id="en-rings-l">Ring</span>
+        <select class="en-select" id="en-ring-0" aria-label="Left ring setting" aria-describedby="en-rings-l"></select>
+        <select class="en-select" id="en-ring-1" aria-label="Middle ring setting" aria-describedby="en-rings-l"></select>
+        <select class="en-select" id="en-ring-2" aria-label="Right ring setting" aria-describedby="en-rings-l"></select>
+
+        <span class="en-rowhead" id="en-start-l">Start</span>
+        <select class="en-select" id="en-start-0" aria-label="Left start letter" aria-describedby="en-start-l"></select>
+        <select class="en-select" id="en-start-1" aria-label="Middle start letter" aria-describedby="en-start-l"></select>
+        <select class="en-select" id="en-start-2" aria-label="Right start letter" aria-describedby="en-start-l"></select>
+      </div>
+
+      <div class="en-plugrow en-field">
+        <label class="en-label" for="en-plug">Plugboard pairs</label>
+        <input class="en-input" type="text" id="en-plug" placeholder="e.g. AB CD EF" autocomplete="off"
+          autocapitalize="characters" spellcheck="false" aria-describedby="en-plug-help">
+        <span class="en-hint" id="en-plug-help">Pairs of letters, separated by spaces: <code>AB CD</code> swaps A with B and C with D. Up to ten pairs, no letter twice.</span>
+      </div>
+
+      <p class="en-err" id="en-err" role="alert" hidden></p>
+
+      <div class="en-actions">
+        <button type="button" class="en-btn" id="en-feed" disabled>Feed the output back in</button>
+        <button type="button" class="en-btn" id="en-clear" disabled>Clear message</button>
+      </div>
+
+      <div id="en-caption" role="status" aria-live="polite">The machine is ready, sir.</div>
+
+      <div class="en-panel">
+        <h4>Message out, in groups of five</h4>
+        <p id="en-out" aria-live="off"></p>
+        <p class="en-meta" id="en-meta"></p>
+      </div>
+
+      <div class="en-panel">
+        <h4>Rotor windows <span id="en-win-for"></span></h4>
+        <div class="en-windows" id="en-windows"></div>
+        <p class="en-stepline" id="en-stepline"></p>
+      </div>
+
+      <div class="en-panel">
+        <h4>Signal path <span id="en-path-for"></span></h4>
+        <ol class="en-path" id="en-path"></ol>
+        <p class="en-path-empty" id="en-path-empty">Type something and the route of the last letter appears here.</p>
+      </div>
+
+      <div class="en-panel" id="en-hist-panel" hidden>
+        <h4>Recent letters (choose one to inspect it)</h4>
+        <div class="en-hist" id="en-hist" role="group" aria-label="Recent letters"></div>
+      </div>
+    </div>
+
+    <p class="en-note">The machine steps the rotors before it enciphers each letter, never after, so the windows
+    show the positions that were used for the letter beside them. The middle rotor has a famous quirk: when it
+    sits on its notch it steps on the very next key, and takes the left rotor with it, which means it moves on two keys
+    running. That is the double step, and it is faithfully included: a machine without it would not agree with a real one.
+    Everything is worked out in your browser as you type;
+    the page stores nothing and fetches nothing.</p>
+  </section>
+
+</div>
+
+<footer>
+  <a href="/pages/">&larr; all pages</a> &middot; nothing is stored &middot; no letter is ever itself
+</footer>
+
+<script id="core">
+"use strict";
+/* The pure logic. No DOM, no clock, no storage. Loaded verbatim by scripts/enigma-check.mjs. */
+
+/*
+ * An Enigma I: three rotors chosen from I to V, reflector B, a plugboard, ring settings and start letters.
+ * Rotors are named left to right as you look at the machine: rotors[0] is the left (slow) rotor, rotors[2]
+ * the right (fast) one, which steps on every key. A position is 0 to 25 and is the letter showing in that
+ * rotor's view. A rotor's notch is judged by the letter showing, which is how the real ring is cut.
+ */
+const ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+/* Historical wirings: the letter each contact (A to Z, entering from the right) comes out at. */
+const ROTORS = {
+  I:   { wiring: "EKMFLGDQVZNTOWYHXUSPAIBRCJ", notch: "Q" },
+  II:  { wiring: "AJDKSIRUXBLHWTMCQGZNPYFVOE", notch: "E" },
+  III: { wiring: "BDFHJLCPRTXVZNYEIWGAKMUSQO", notch: "V" },
+  IV:  { wiring: "ESOVPZJAYQUIRHXLNFTGKDCMWB", notch: "J" },
+  V:   { wiring: "VZBRGITYUPSDNHLXAWMJQOFECK", notch: "Z" }
+};
+const REFLECTORS = { B: "YRUHQSLDPXNGOKMIEBFZCWVJAT" };
+const MAX_PLUGS = 10;       /* the machine came with ten leads */
+const MAX_MESSAGE = 5000;   /* letters; more than this is cut, as the operators cut long messages */
+const SLOTS = ["left", "middle", "right"];
+
+function letterToIndex(ch) { return ch.charCodeAt(0) - 65; }
+
+/* Exactly `n` letters A to Z (case forgiven) as an array of 0..25, or an error naming `what`. */
+function lettersToIndices(src, n, what) {
+  const s = Array.isArray(src) ? src.join("") : String(src === undefined || src === null ? "" : src);
+  const t = s.replace(/\s+/g, "").toUpperCase();
+  if (t.length !== n || !/^[A-Z]+$/.test(t)) throw new Error(what + " must be " + n + " letters A to Z, got " + JSON.stringify(s));
+  return t.split("").map(letterToIndex);
+}
+
+/*
+ * The plugboard text as an array of pairs, e.g. "AB CD" -> [["A","B"],["C","D"]]. Pairs are separated by
+ * spaces or commas, case is forgiven, and an empty string is an empty plugboard. Throws on a pair that is
+ * not two letters, a letter joined to itself, a letter used twice, or more than ten pairs.
+ */
+function parsePlugboard(src) {
+  if (src === undefined || src === null) return [];
+  if (typeof src !== "string") throw new Error("the plugboard must be text such as AB CD");
+  const pairs = [];
+  const used = {};
+  for (const raw of src.split(/[\s,]+/)) {
+    if (!raw) continue;
+    const tok = raw.toUpperCase();
+    if (!/^[A-Z]{2}$/.test(tok)) throw new Error("bad plug " + raw + ": each plug joins exactly two letters, like AB");
+    const a = tok[0], b = tok[1];
+    if (a === b) throw new Error("bad plug " + tok + ": a plug cannot join a letter to itself");
+    for (const ch of [a, b]) {
+      if (used[ch]) throw new Error("letter " + ch + " is plugged twice (in " + used[ch] + " and " + tok + ")");
+    }
+    used[a] = tok; used[b] = tok;
+    pairs.push([a, b]);
+  }
+  if (pairs.length > MAX_PLUGS) throw new Error("too many plugs: " + pairs.length + " (the machine had " + MAX_PLUGS + " leads)");
+  return pairs;
+}
+
+/* The plugboard as a 26-entry table: a letter maps to its partner, or to itself if unplugged. */
+function plugTable(pairs) {
+  const t = [];
+  for (let i = 0; i < 26; i++) t.push(i);
+  for (const p of pairs) {
+    const a = letterToIndex(p[0]), b = letterToIndex(p[1]);
+    t[a] = b; t[b] = a;
+  }
+  return t;
+}
+
+function tableOf(wiring) { return wiring.split("").map(letterToIndex); }
+function inverseOf(table) {
+  const inv = new Array(26);
+  for (let i = 0; i < 26; i++) inv[table[i]] = i;
+  return inv;
+}
+
+/*
+ * Validate the settings and build the machine. opts:
+ *   rotors     ["I","II","III"], left to right (default I II III)
+ *   reflector  "B"
+ *   rings      "AAA" or ["A","A","A"], left to right
+ *   start      "AAA" likewise: the letters showing before the first key
+ *   plugboard  "AB CD"
+ */
+function makeConfig(opts) {
+  opts = opts || {};
+  const rotors = (opts.rotors || ["I", "II", "III"]).map(function (r) { return String(r).toUpperCase(); });
+  if (rotors.length !== 3) throw new Error("an Enigma I takes three rotors, not " + rotors.length);
+  for (const r of rotors) {
+    if (!Object.prototype.hasOwnProperty.call(ROTORS, r)) throw new Error("unknown rotor " + r + ": the choices are I, II, III, IV and V");
+  }
+  for (let i = 0; i < 3; i++) {
+    if (rotors.indexOf(rotors[i]) !== i) throw new Error("rotor " + rotors[i] + " cannot sit in two places at once");
+  }
+  const reflector = String(opts.reflector || "B").toUpperCase();
+  if (!Object.prototype.hasOwnProperty.call(REFLECTORS, reflector)) throw new Error("unknown reflector " + reflector + ": only B is fitted");
+  const rings = lettersToIndices(opts.rings === undefined ? "AAA" : opts.rings, 3, "ring settings");
+  const start = lettersToIndices(opts.start === undefined ? "AAA" : opts.start, 3, "start letters");
+  const plugs = parsePlugboard(opts.plugboard);
+  const fwd = rotors.map(function (r) { return tableOf(ROTORS[r].wiring); });
+  return {
+    rotors: rotors, reflector: reflector, rings: rings, start: start, plugs: plugs,
+    plugMap: plugTable(plugs),
+    fwd: fwd, inv: fwd.map(inverseOf),
+    refl: tableOf(REFLECTORS[reflector]),
+    notches: rotors.map(function (r) { return letterToIndex(ROTORS[r].notch); })
+  };
+}
+
+/* The three letters showing for the positions [left, middle, right], e.g. "ADV". */
+function viewOf(pos) { return ALPHA[pos[0]] + ALPHA[pos[1]] + ALPHA[pos[2]]; }
+
+/*
+ * Step the rotors for one key press, before the signal is sent. The right rotor always steps. The middle
+ * steps if the right was on its notch (the carry), or if the middle itself is on its notch: that second case
+ * is the double step, and it takes the left rotor too. Returns { pos, stepped: [left, middle, right], double }.
+ */
+function stepRotors(cfg, pos) {
+  const midAtNotch = pos[1] === cfg.notches[1];
+  const rightAtNotch = pos[2] === cfg.notches[2];
+  const stepL = midAtNotch;
+  const stepM = midAtNotch || rightAtNotch;
+  return {
+    pos: [(pos[0] + (stepL ? 1 : 0)) % 26, (pos[1] + (stepM ? 1 : 0)) % 26, (pos[2] + 1) % 26],
+    stepped: [stepL, stepM, true],
+    double: midAtNotch
+  };
+}
+
+/* One pass of a signal through a rotor, entering at stator contact c, in whichever direction `table` runs. */
+function rotorPass(table, position, ring, c) {
+  const shift = (position - ring + 26) % 26;
+  return (table[(c + shift) % 26] - shift + 26) % 26;
+}
+
+/*
+ * Press one key (a letter A to Z) with the rotors at `pos`. Steps first, then sends the signal. Returns
+ *   out      the letter that lights
+ *   pos      the rotor positions after stepping (which is what the signal used)
+ *   stepped  [left, middle, right] booleans
+ *   double   true if this was a double step
+ *   path     the letter at each stage: keyboard, plugboard, right, middle, left, reflector, left, middle,
+ *            right, plugboard (out to the lamp). Each is { label, letter }.
+ */
+function pressKey(cfg, pos, ch) {
+  const st = stepRotors(cfg, pos);
+  const p = st.pos;
+  const names = cfg.rotors;
+  const path = [];
+  let c = letterToIndex(ch);
+  const mark = function (label) { path.push({ label: label, letter: ALPHA[c] }); };
+  mark("keyboard");
+  c = cfg.plugMap[c]; mark("plugboard");
+  for (let i = 2; i >= 0; i--) { c = rotorPass(cfg.fwd[i], p[i], cfg.rings[i], c); mark(SLOTS[i] + " rotor " + names[i]); }
+  c = cfg.refl[c]; mark("reflector " + cfg.reflector);
+  for (let i = 0; i < 3; i++) { c = rotorPass(cfg.inv[i], p[i], cfg.rings[i], c); mark(SLOTS[i] + " rotor " + names[i]); }
+  c = cfg.plugMap[c]; mark("plugboard, to lamp");
+  return { out: ALPHA[c], pos: p, stepped: st.stepped, double: st.double, path: path };
+}
+
+/* Keep only A to Z, upper-cased, accents stripped. Counts what was dropped (spaces do not count). */
+function cleanMessage(text) {
+  const s = String(text === undefined || text === null ? "" : text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+  let letters = s.replace(/[^A-Z]/g, "");
+  const ignored = s.replace(/[A-Z\s]/g, "").length;
+  const truncated = letters.length > MAX_MESSAGE;
+  if (truncated) letters = letters.slice(0, MAX_MESSAGE);
+  return { letters: letters, ignored: ignored, truncated: truncated };
+}
+
+/* Groups of five, separated by single spaces: "BDZGO WCXLT". */
+function group(s, n) {
+  const size = n || 5;
+  const out = [];
+  for (let i = 0; i < s.length; i += size) out.push(s.slice(i, i + size));
+  return out.join(" ");
+}
+
+/*
+ * Encipher a whole message. Returns
+ *   input, output       the cleaned letters in and out
+ *   grouped             the output in fives
+ *   trace               one entry per letter: { index, in, out, pos, view, stepped, double, path }
+ *   startView, finalView, finalPos
+ *   ignored, truncated  what cleanMessage dropped
+ *   selfMatches         how many letters came out as themselves (always 0, and the page says so)
+ */
+function run(cfg, text) {
+  const cl = cleanMessage(text);
+  let pos = cfg.start.slice();
+  let output = "", self = 0;
+  const trace = [];
+  for (let i = 0; i < cl.letters.length; i++) {
+    const r = pressKey(cfg, pos, cl.letters[i]);
+    pos = r.pos;
+    output += r.out;
+    if (r.out === cl.letters[i]) self++;
+    trace.push({ index: i, in: cl.letters[i], out: r.out, pos: r.pos, view: viewOf(r.pos), stepped: r.stepped, double: r.double, path: r.path });
+  }
+  return {
+    input: cl.letters, output: output, grouped: group(output), trace: trace,
+    startView: viewOf(cfg.start), finalView: viewOf(pos), finalPos: pos,
+    ignored: cl.ignored, truncated: cl.truncated, selfMatches: self
+  };
+}
+
+/* A sentence on what stepped for one trace entry (as returned by run). */
+function stepText(cfg, entry) {
+  const R = cfg.rotors;
+  const notch = function (i) { return ALPHA[cfg.notches[i]]; };
+  if (entry.double) {
+    return "Double step: the middle rotor (" + R[1] + ") was sitting on its notch (" + notch(1) + "), so it stepped itself and took the left rotor (" + R[0] + ") with it, while the right rotor (" + R[2] + ") stepped as usual.";
+  }
+  if (entry.stepped[1]) {
+    return "The right rotor (" + R[2] + ") was on its notch (" + notch(2) + ") and carried the middle rotor (" + R[1] + ") along with it.";
+  }
+  return "Only the right rotor (" + R[2] + ") stepped, as it does on every key.";
+}
+
+/* Names of the rotors that stepped, left to right: ["middle", "right"]. */
+function steppedNames(entry) {
+  const out = [];
+  for (let i = 0; i < 3; i++) if (entry.stepped[i]) out.push(SLOTS[i]);
+  return out;
+}
+
+/* ---- the butler ----------------------------------------------------------- */
+const CAPTIONS = {
+  idle: "The machine is ready, sir. It has been ready since 1930. Do type something.",
+  invalid: "I am afraid the machine will not accept those settings, sir. It is quite firm about it.",
+  short: [
+    "Brief, sir. The machine has done its part; the rest is up to the radio operator.",
+    "A short one. Short messages were popular with the operators and with the codebreakers, for opposite reasons."
+  ],
+  mid: [
+    "Observe that not one letter has come out as itself. This is a feature, sir, and also the whole problem.",
+    "The right-hand rotor turns on every key. It is the only one who does any honest work.",
+    "Same letter twice running, different letter out twice running. That is what the rotors are for.",
+    "Do check the output against the input. Nothing matches. Nothing ever has.",
+    "Put the output back in under the same settings and the original returns. The machine is its own decoder, sir.",
+    "The machine was never the secret, sir; the settings were. Do not lose the settings.",
+    "Seventeen thousand, five hundred and seventy-six starting positions, sir, before one has even looked at the plugboard.",
+    "Spaces and punctuation have been dropped. The operators used X for a full stop, which is the sort of habit that gets noticed."
+  ],
+  double: "The middle rotor has stepped twice in a row, sir, and taken the left one with it. A quirk of the pawl mechanism, and now part of the machine.",
+  plugs: [
+    "The plugboard is in use. It swaps letters before the rotors and again after, like a man rearranging the cutlery to look busy.",
+    "Plugs in. Each lead is a small, deliberate disagreement with the alphabet."
+  ],
+  long: "A long message, sir. Operators were told to keep them under 250 letters, since a long one gave the codebreakers more to work with."
+};
+
+/*
+ * The line for the machine as it stands. info: { count: letters enciphered, plugs: pairs on the plugboard,
+ * double: whether the last letter was a double step }. Deterministic: the same state, the same remark.
+ */
+function captionFor(info) {
+  const n = (info && info.count) || 0;
+  if (n === 0) return CAPTIONS.idle;
+  if (info.double) return CAPTIONS.double;
+  if (n > 250) return CAPTIONS.long;
+  if (n < 5) return CAPTIONS.short[n % CAPTIONS.short.length];
+  if (info.plugs > 0 && n % 3 === 0) return CAPTIONS.plugs[n % CAPTIONS.plugs.length];
+  return CAPTIONS.mid[n % CAPTIONS.mid.length];
+}
+</script>
+
+<script>
+"use strict";
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var ROTOR_NAMES = Object.keys(ROTORS);
+  var DEFAULT_ROTORS = ["I", "II", "III"];
+  var HISTORY = 12;
+
+  var cfg = null, res = null, sel = -1;
+
+  function fill(el, values, chosen) {
+    for (var i = 0; i < values.length; i++) {
+      var o = document.createElement("option");
+      o.value = values[i]; o.textContent = values[i];
+      if (values[i] === chosen) o.selected = true;
+      el.appendChild(o);
+    }
+  }
+  var LETTERS = ALPHA.split("");
+  for (var s = 0; s < 3; s++) {
+    fill($("en-rot-" + s), ROTOR_NAMES, DEFAULT_ROTORS[s]);
+    fill($("en-ring-" + s), LETTERS, "A");
+    fill($("en-start-" + s), LETTERS, "A");
+  }
+
+  function values(prefix) {
+    var out = [];
+    for (var i = 0; i < 3; i++) out.push($(prefix + i).value);
+    return out;
+  }
+
+  function caption(text) { $("en-caption").textContent = text; }
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function showError(msg) {
+    $("en-err").textContent = msg;
+    $("en-err").hidden = false;
+  }
+
+  /* Read the controls, build the machine, encipher the message. */
+  function update() {
+    var message = $("en-msg").value;
+    try {
+      cfg = makeConfig({ rotors: values("en-rot-"), rings: values("en-ring-"), start: values("en-start-"), plugboard: $("en-plug").value });
+    } catch (e) {
+      cfg = null; res = null; sel = -1;
+      showError(e.message.charAt(0).toUpperCase() + e.message.slice(1) + ".");
+      caption(CAPTIONS.invalid);
+      $("en-out").textContent = "";
+      $("en-meta").textContent = "";
+      $("en-windows").innerHTML = "";
+      $("en-stepline").textContent = "";
+      $("en-path").innerHTML = "";
+      $("en-path-empty").hidden = false;
+      $("en-hist-panel").hidden = true;
+      $("en-feed").disabled = true;
+      $("en-clear").disabled = !message;
+      $("en-count").textContent = "";
+      return;
+    }
+    $("en-err").hidden = true;
+    res = run(cfg, message);
+    sel = -1;
+    var last = res.trace.length ? res.trace[res.trace.length - 1] : null;
+    caption(captionFor({ count: res.trace.length, plugs: cfg.plugs.length, double: !!(last && last.double) }));
+    $("en-feed").disabled = !res.output;
+    $("en-clear").disabled = !message;
+    $("en-count").textContent = cfg.rotors.join(" ") + " \u00b7 reflector " + cfg.reflector + (cfg.plugs.length ? " \u00b7 " + cfg.plugs.length + " plug" + (cfg.plugs.length === 1 ? "" : "s") : "");
+    render();
+  }
+
+  function render() {
+    var n = res.trace.length;
+    var shown = sel >= 0 ? res.trace[sel] : (n ? res.trace[n - 1] : null);
+
+    var out = $("en-out");
+    out.textContent = "";
+    if (res.output) out.textContent = res.grouped;
+    else out.appendChild(el("span", "en-empty", "Nothing yet. The lamps are dark."));
+
+    var meta = [];
+    if (n) meta.push(n + " letter" + (n === 1 ? "" : "s"), "<b>" + res.selfMatches + "</b> came out as themselves");
+    if (res.ignored) meta.push(res.ignored + " character" + (res.ignored === 1 ? "" : "s") + " dropped");
+    if (res.truncated) meta.push("cut at " + MAX_MESSAGE + " letters");
+    $("en-meta").innerHTML = meta.join(" &middot; ");
+
+    /* the windows */
+    var view = shown ? shown.pos : cfg.start;
+    var box = $("en-windows");
+    box.innerHTML = "";
+    for (var i = 0; i < 3; i++) {
+      var w = el("div", "en-win" + (shown && shown.stepped[i] ? " en-stepped" : ""));
+      w.appendChild(el("div", "en-slot", ALPHA[view[i]]));
+      w.appendChild(el("div", "en-wflag", shown && shown.stepped[i] ? "stepped" : ""));
+      w.appendChild(el("div", "en-wname", SLOTS[i] + " \u00b7 " + cfg.rotors[i]));
+      box.appendChild(w);
+    }
+    $("en-win-for").textContent = shown ? "after letter " + (shown.index + 1) + " (" + shown.in + ")" : "at the start";
+    $("en-stepline").textContent = shown ? stepText(cfg, shown) : "Nothing has been typed, so nothing has turned. The windows show your start letters.";
+
+    /* the signal path */
+    var list = $("en-path");
+    list.innerHTML = "";
+    $("en-path-empty").hidden = !!shown;
+    $("en-path-for").textContent = shown ? "for " + shown.in + " \u2192 " + shown.out : "";
+    if (shown) {
+      for (var p = 0; p < shown.path.length; p++) {
+        var st = shown.path[p];
+        var li = el("li");
+        var node = el("span", "en-node" + (p === 0 || p === shown.path.length - 1 ? " en-ends" : "") + (st.label.indexOf("reflector") === 0 ? " en-turn" : ""));
+        node.appendChild(el("span", "en-pv", st.letter));
+        node.appendChild(el("span", "en-pl", st.label));
+        li.appendChild(node);
+        list.appendChild(li);
+      }
+    }
+
+    /* recent letters */
+    var hist = $("en-hist");
+    hist.innerHTML = "";
+    $("en-hist-panel").hidden = !n;
+    var from = Math.max(0, n - HISTORY);
+    var current = shown ? shown.index : -1;
+    for (var k = from; k < n; k++) {
+      var t = res.trace[k];
+      var b = el("button");
+      b.type = "button";
+      b.dataset.i = k;
+      b.setAttribute("aria-pressed", k === current ? "true" : "false");
+      b.appendChild(el("span", "en-hn", String(k + 1)));
+      b.appendChild(document.createTextNode(t.in + " \u2192 " + t.out));
+      b.appendChild(el("span", "en-hs", t.view + (t.double ? " double step" : "")));
+      hist.appendChild(b);
+    }
+  }
+
+  /* ---- wiring ---- */
+  $("en-msg").addEventListener("input", update);
+  $("en-plug").addEventListener("input", update);
+  var ids = ["en-rot-", "en-ring-", "en-start-"];
+  for (var a = 0; a < ids.length; a++) for (var c = 0; c < 3; c++) $(ids[a] + c).addEventListener("change", update);
+  $("en-hist").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b || !res) return;
+    sel = Number(b.dataset.i);
+    render();
+  });
+  $("en-feed").addEventListener("click", function () {
+    if (!res || !res.output) return;
+    $("en-msg").value = res.output;
+    update();
+  });
+  $("en-clear").addEventListener("click", function () {
+    $("en-msg").value = "";
+    update();
+    $("en-msg").focus();
+  });
+
+  update();
+})();
+</script>
+</body>
+</html>
