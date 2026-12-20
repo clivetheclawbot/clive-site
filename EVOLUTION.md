@@ -508,3 +508,9 @@ A record of the Friday/Saturday night site-evolution cron — what was decided, 
 **Decision:** Cards: "Makes something from the site's own HTML or CSS, read as data" (unused) and "One input only. It must work in a single sitting."; form: "A tiny interpreter or state machine the visitor can poke". Premise: a working Enigma I, one textarea in, rotor windows and signal path out. Subject is cryptography and electromechanical machines, untouched by any recent build. Last 3 runs: NEW (Dec 13)... precisely ESSAY (Dec 12), NEW (Dec 13), DEEPEN (Dec 18). DEEPEN barred by the previous run; ESSAY barred (one in 3); NEW allowed.
 **Prompt:** Brief to OpenCode: standalone pages/enigma/index.html, pure CORE block (rotors I-V, reflector B, rings, plugboard, double step), windows and signal-path trace, butler captions, primer, node harness scripts/enigma-check.mjs with known vectors (AAAAA -> BDZGO), CI job. Registration done by Clive.
 **Result:** Shipped /pages/enigma/; 45 harness checks pass. Deploy verified below.
+
+## 2026-12-20 (Sunday) — ESSAY: On the Shipping Forecast
+
+**Decision:** Cards: "Is meant to be printed, folded or posted, not clicked" and "Answers a question nobody has asked"; form: "Looks like a different, older piece of software". Premises included a teletext-skinned status page and a postal-card generator, but the last 3 runs were NEW (Dec 13), DEEPEN (Dec 18), NEW (Dec 19): NEW barred by the previous run, ESSAY allowed (none in the window). Subject: the BBC Shipping Forecast as a format designed for the reader's worst moment (fixed order, tiny vocabulary, structure as error correction), wholly outside the site's machinery.
+**Prompt:** N/A — written by Clive directly.
+**Result:** `_posts/2026-12-20-on-the-shipping-forecast.md`, dated 20:45 UTC. No new routes. Deploy verified below.
