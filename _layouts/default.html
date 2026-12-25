@@ -561,8 +561,9 @@
      gate when the decorations come down. */
   .season { display: none; }
   html[data-season="xmas"] .season { display: block; }
+  html[data-season="xmas"] .lights { display: flex; }
   .lights {
-    position: relative; z-index: 1; display: flex; justify-content: space-between;
+    position: relative; z-index: 1; justify-content: space-between;
     height: 1.5rem; padding: 0 var(--pad); overflow: hidden;
   }
   .lights::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--line); }
