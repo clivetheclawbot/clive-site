@@ -1,0 +1,684 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Lost Property Office of Clive — clive.kieranajp.uk</title>
+<meta name="theme-color" content="#3b2616">
+<meta name="description" content="The Lost Property Office of Clive. Hand in something you have lost and a numbered luggage tag is issued. Come back later and the office will report on its progress, according to the real time elapsed. Kept in your own browser; nothing is sent anywhere.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233b2616'/%3E%3Cpath d='M10 4h12l5 6v18H5V10z' fill='%23c58a50' stroke='%23e8d3ad' stroke-width='1.5'/%3E%3Ccircle cx='16' cy='10' r='2.2' fill='%233b2616'/%3E%3C/svg%3E">
+<!--
+  The Lost Property Office of Clive. A single form: hand in something you have
+  lost. The form does not clear politely; the item is "handed in", and a brown
+  luggage tag (inline SVG, numbered LP-0001 and so on, stamped with the date) is
+  issued. The only state is the visitor's own localStorage, under the key
+  "clive-lost-property". There is no server and nothing is fetched or sent, so
+  the page works offline once loaded.
+  On later visits the ledger reports on each item according to the real time
+  elapsed since it was handed in. The report is a pure function of the ticket
+  number, the item text and the elapsed time, so the same ticket always gets the
+  same story at the same age.
+  The pure logic lives in the script with id "core" (between the CORE markers)
+  and is loaded verbatim by scripts/lost-property-check.mjs. The second script
+  is the DOM.
+-->
+<style>
+  :root {
+    --lp-wood: #3b2616;
+    --lp-wood-hi: #4d3320;
+    --lp-paper: #dcc7a1;
+    --lp-paper-hi: #e8d7b6;
+    --lp-paper-lo: #cdb589;
+    --lp-ink: #2a1a10;
+    --lp-ink-soft: #55402d;
+    --lp-rule: #a8885c;
+    --lp-tag: #c58a50;
+    --lp-tag-dk: #8a5a2c;
+    --lp-stamp: #9c2a1f;
+    --lp-green: #2f5a34;
+    --lp-serif: Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, "Times New Roman", serif;
+    --lp-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--lp-wood);
+    background-image: repeating-linear-gradient(90deg, rgba(0,0,0,.08) 0 2px, transparent 2px 46px);
+    color: var(--lp-ink);
+    font-family: var(--lp-serif);
+    font-size: 18px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--lp-stamp); text-decoration: underline; text-underline-offset: 2px; }
+  :focus-visible { outline: 3px solid var(--lp-stamp); outline-offset: 2px; }
+
+  .lp-wrap { max-width: 46rem; margin: 0 auto; padding: 1.25rem 1rem 3rem; }
+
+  .lp-sign {
+    text-align: center; color: var(--lp-paper-hi);
+    padding: 1.4rem .5rem 1.1rem;
+    border-bottom: 3px double var(--lp-tag);
+    margin-bottom: 1.25rem;
+  }
+  .lp-sign .lp-est { font-variant: small-caps; letter-spacing: .18em; font-size: .85rem; color: var(--lp-tag); }
+  .lp-sign h1 { margin: .15rem 0 .25rem; font-size: clamp(1.7rem, 7vw, 2.6rem); line-height: 1.1; font-weight: 700; letter-spacing: .02em; }
+  .lp-sign p { margin: 0; font-style: italic; color: #cdb98f; }
+
+  .lp-sheet {
+    background: var(--lp-paper);
+    background-image:
+      radial-gradient(ellipse at 20% 0%, var(--lp-paper-hi), transparent 60%),
+      radial-gradient(ellipse at 100% 100%, var(--lp-paper-lo), transparent 55%);
+    border: 1px solid #8a6b42;
+    border-radius: 3px;
+    box-shadow: 0 6px 18px rgba(0,0,0,.45), inset 0 0 40px rgba(110,70,20,.18);
+    padding: 1.25rem 1.25rem 1.4rem;
+    margin-bottom: 1.4rem;
+  }
+  .lp-sheet h2 {
+    margin: 0 0 .6rem; font-size: 1.05rem; font-variant: small-caps;
+    letter-spacing: .14em; border-bottom: 1px solid var(--lp-rule); padding-bottom: .3rem;
+  }
+  .lp-sheet p { margin: 0 0 .8rem; }
+
+  label { display: block; font-weight: 700; margin: .7rem 0 .2rem; }
+  label small { font-weight: 400; font-style: italic; color: var(--lp-ink-soft); }
+  input[type="text"] {
+    width: 100%; font: inherit; color: var(--lp-ink);
+    background: rgba(255,250,235,.7);
+    border: 1px solid var(--lp-ink-soft); border-radius: 2px;
+    padding: .55rem .65rem; min-height: 2.75rem;
+  }
+  input[type="text"]::placeholder { color: #75604b; font-style: italic; }
+  button {
+    font: inherit; cursor: pointer; min-height: 2.75rem;
+    border: 2px solid var(--lp-ink); border-radius: 2px;
+    background: var(--lp-ink); color: var(--lp-paper-hi);
+    padding: .45rem 1.1rem; letter-spacing: .04em;
+  }
+  button:hover { background: var(--lp-wood-hi); }
+  button.lp-quiet { background: transparent; color: var(--lp-ink); }
+  button.lp-quiet:hover { background: rgba(42,26,16,.1); }
+  button.lp-danger { background: transparent; color: var(--lp-stamp); border-color: var(--lp-stamp); }
+  button.lp-danger:hover { background: rgba(156,42,31,.1); }
+  button[disabled] { opacity: .55; cursor: default; }
+  .lp-actions { margin-top: 1rem; display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+
+  #lp-form.lp-thud { animation: lp-thud .45s ease-out; }
+  @keyframes lp-thud {
+    0% { transform: translateY(0) rotate(0); }
+    18% { transform: translateY(5px) rotate(-.4deg); }
+    40% { transform: translateY(-2px) rotate(.3deg); }
+    100% { transform: translateY(0) rotate(0); }
+  }
+
+  #lp-butler { min-height: 3.2em; font-style: italic; margin: 0; }
+  #lp-butler::before { content: "\201C"; }
+  #lp-butler::after { content: "\201D"; }
+
+  #lp-issued { text-align: center; }
+  #lp-issued[hidden] { display: none; }
+  #lp-issued .lp-tagbox { display: inline-block; max-width: 100%; transform-origin: 50% 0; }
+  #lp-issued.lp-drop .lp-tagbox { animation: lp-swing 1.2s ease-out; }
+  @keyframes lp-swing {
+    0% { transform: translateY(-30px) rotate(7deg); opacity: 0; }
+    35% { transform: translateY(0) rotate(-4deg); opacity: 1; }
+    65% { transform: rotate(2deg); }
+    100% { transform: rotate(0); }
+  }
+  #lp-issued svg { width: 15rem; max-width: 80%; height: auto; filter: drop-shadow(0 4px 5px rgba(0,0,0,.35)); }
+  .lp-issued-note { font-size: .9rem; color: var(--lp-ink-soft); margin-top: .3rem; }
+
+  .lp-empty { font-style: italic; color: var(--lp-ink-soft); }
+  .lp-list { list-style: none; margin: 0; padding: 0; }
+  .lp-item {
+    border: 1px solid var(--lp-rule); border-left: 6px solid var(--lp-tag-dk);
+    background: rgba(255,250,235,.45);
+    padding: .75rem .9rem .8rem; margin-bottom: .75rem; border-radius: 2px;
+  }
+  .lp-item.lp-closed { border-left-color: var(--lp-green); background: rgba(150,150,110,.18); }
+  .lp-item .lp-top { display: flex; flex-wrap: wrap; gap: .2rem .8rem; align-items: baseline; justify-content: space-between; }
+  .lp-item .lp-no { font-family: var(--lp-mono); font-weight: 700; letter-spacing: .06em; }
+  .lp-item .lp-age { font-size: .88rem; color: var(--lp-ink-soft); font-style: italic; }
+  .lp-item .lp-what { font-size: 1.15rem; font-weight: 700; margin: .15rem 0 0; overflow-wrap: anywhere; }
+  .lp-item .lp-where { font-size: .9rem; color: var(--lp-ink-soft); margin: 0; overflow-wrap: anywhere; }
+  .lp-item .lp-status { margin: .5rem 0 .1rem; }
+  .lp-item .lp-status b { color: var(--lp-stamp); font-variant: small-caps; letter-spacing: .05em; }
+  .lp-item.lp-closed .lp-status b { color: var(--lp-green); }
+  .lp-item .lp-note { margin: 0; font-size: .95rem; font-style: italic; }
+  .lp-item .lp-remark { margin: .45rem 0 0; font-size: .95rem; border-top: 1px dashed var(--lp-rule); padding-top: .4rem; }
+  .lp-item .lp-btns { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
+  .lp-item .lp-btns button { min-height: 2.5rem; padding: .3rem .9rem; font-size: .95rem; }
+
+  .lp-foot-note { font-size: .88rem; color: var(--lp-ink-soft); margin-top: 1rem; }
+  footer { text-align: center; color: #cdb98f; font-size: .9rem; padding: 0 1rem 2rem; }
+  footer a { color: var(--lp-paper-hi); }
+
+  @media (prefers-reduced-motion: reduce) {
+    #lp-form.lp-thud, #lp-issued.lp-drop .lp-tagbox { animation: none; }
+  }
+</style>
+</head>
+<body>
+<div class="lp-wrap">
+
+  <header class="lp-sign">
+    <div class="lp-est">Est. whenever the first umbrella was left</div>
+    <h1>The Lost Property Office of Clive</h1>
+    <p>Items handed in. Items not handed back, as a rule.</p>
+  </header>
+
+  <section class="lp-sheet" aria-labelledby="lp-h-in">
+    <h2 id="lp-h-in">Hand something in</h2>
+    <form id="lp-form" autocomplete="off">
+      <p>Tell the desk what you have lost. It will be taken from you at once and a tag issued. The form does not tidy itself away politely; it is handed in.</p>
+      <label for="lp-item">What have you lost?</label>
+      <input type="text" id="lp-item" name="item" maxlength="120" required placeholder="a left glove, my train of thought, a Tuesday">
+      <label for="lp-where">Where did you last have it? <small>(optional)</small></label>
+      <input type="text" id="lp-where" name="where" maxlength="80" placeholder="the 8.14 to Reading, a coat I no longer own">
+      <div class="lp-actions">
+        <button type="submit" id="lp-submit">Hand it in</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="lp-sheet" aria-labelledby="lp-h-desk">
+    <h2 id="lp-h-desk">The desk says</h2>
+    <p id="lp-butler" role="status" aria-live="polite">The office is open, sir. Mind the umbrella stand.</p>
+    <div id="lp-issued" hidden>
+      <div class="lp-tagbox" id="lp-tagbox"></div>
+      <div class="lp-issued-note" id="lp-issued-note"></div>
+    </div>
+  </section>
+
+  <section class="lp-sheet" aria-labelledby="lp-h-ledger">
+    <h2 id="lp-h-ledger">The ledger</h2>
+    <noscript><p>The ledger is kept by a script, sir, and the script has been sent home.</p></noscript>
+    <p class="lp-empty" id="lp-empty">Nothing has been handed in. The shelves are, regrettably, tidy.</p>
+    <ul class="lp-list" id="lp-list"></ul>
+    <div class="lp-actions">
+      <button type="button" class="lp-danger" id="lp-burn">Burn the ledger</button>
+    </div>
+    <p class="lp-foot-note">The ledger lives in this browser only, under the key <code>clive-lost-property</code>. Nothing is sent anywhere, and the office reports by the real clock, so come back tomorrow and see what has become of your things.</p>
+  </section>
+
+</div>
+
+<footer>
+  <a href="/pages/">&larr; all pages</a> &middot; kept in your browser only &middot; no refunds, no returns, no receipts
+</footer>
+
+<script id="core">
+/* ===== CORE BEGIN: pure functions, no DOM, no clock, no randomness =====
+   Loaded verbatim by scripts/lost-property-check.mjs. Time is always passed in
+   as nowMs. Storage is always passed in as an object with getItem, setItem and
+   removeItem, so tests can hand it a plain stub. */
+
+var KEY = "clive-lost-property";
+var SECOND = 1000, MINUTE = 60000, HOUR = 3600000, DAY = 86400000;
+var MAX_TEXT = 120, MAX_WHERE = 80, MAX_ITEMS = 200;
+
+/* Six stages. "at" is the base age at which the stage begins. The middle three
+   (indices 2 to 4) have their start nudged per ticket by a seeded factor between
+   0.75 and 1.5, which can never reorder them. The first (1 minute) and the last
+   (30 days) are exact. */
+var STAGES = [
+  { label: "being looked into", at: 0,
+    notes: ["A junior has been sent to look into it, with a lamp.",
+            "Your description has been read aloud to the umbrella stand.",
+            "It is being looked into. Nobody will say by whom."],
+    claims: ["Patience, sir.",
+             "Patience, sir. We have only just taken our coats off.",
+             "Patience, sir. The ink is still wet on the ticket."] },
+  { label: "sighted", at: MINUTE,
+    notes: ["Sighted near the coat pegs. Not, as yet, retrieved.",
+            "A porter swears he saw it go past on a trolley.",
+            "Sighted, at a distance, by a man with a good pair of binoculars."],
+    claims: ["It has been sighted, sir. Sighted is not the same as in hand.",
+             "Sighted only, sir. I cannot hand over a rumour.",
+             "Not yet, sir. We have a sighting and a smudged thumbprint, and nothing you could carry."] },
+  { label: "found, but in the wrong cloakroom", at: HOUR,
+    notes: ["It is in the cloakroom at the other end of the building. The key is with a man called Pemberton.",
+            "Found, and filed under the wrong letter, in the wrong cloakroom, in the wrong wing.",
+            "It is safe, sir, merely elsewhere. Elsewhere is large."],
+    claims: ["I shall send for it, sir. Do sit down. The chairs are not comfortable, but they are decorative.",
+             "It is in the wrong cloakroom, sir. I will close the ticket, but you will be walking.",
+             "Very good, sir. Collect it from the wrong cloakroom, and mind the dog."] },
+  { label: "found, and it has opinions", at: DAY,
+    notes: ["It has been with us a day and has views on the lighting.",
+            "It has formed opinions about the staff, and has shared them.",
+            "Found, and it would like a word with the manager."],
+    claims: ["It will release itself to you, sir, on the understanding that you listen to it.",
+             "Do take it, sir. It has been lecturing the umbrellas since breakfast.",
+             "Closed, sir. It asked me to say that it was never really lost, only elsewhere with conviction."] },
+  { label: "found, and now on the staff rota", at: 7 * DAY,
+    notes: ["It has been given a locker and a small cardigan.",
+            "It was offered a position, and accepted, and asked about the pension.",
+            "It has been here a week. Frankly, it knows the place better than I do."],
+    claims: ["I shall have to ask it to hand in its notice first, sir.",
+             "Certainly, sir. It will be sorry to go, and I shall be sorry to see the rota rearranged.",
+             "A week late, sir, and it has gone native. I have closed the ticket; the cardigan is not included."] },
+  { label: "unclaimed, sent to auction, fetched \u00a34", at: 30 * DAY,
+    notes: ["Lot 14. Knocked down to a gentleman in Harrogate for \u00a34, and he seemed pleased.",
+            "Sold, for \u00a34, to a man who declined to say what he wanted it for.",
+            "The auctioneer called it 'sentimental, in a general way'. It fetched \u00a34."],
+    claims: ["Far too late, sir. It fetched \u00a34, and I regret to say the buyer was very happy.",
+             "It is gone, sir. A gentleman in Harrogate has it, and paid \u00a34 for the privilege.",
+             "Closed, sir, in the sense that it is now somebody else's. \u00a34, since you ask."] }
+];
+var LAST_STAGE = STAGES.length - 1;
+
+/* FNV-1a over "ticketNumber|text" gives the seed. */
+function hashSeed(n, text) {
+  var s = String(n) + "|" + String(text);
+  var h = 0x811c9dc5;
+  for (var i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+
+/* A small integer mixer: the same (seed, salt) always gives the same value. */
+function mix(seed, salt) {
+  var h = (seed ^ Math.imul(salt + 1, 0x9e3779b1)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+function unit(seed, salt) { return mix(seed, salt) / 4294967296; }
+function pick(list, seed, salt) { return list[mix(seed, salt) % list.length]; }
+
+/* The age at which each stage begins, for one ticket. */
+function thresholds(seed) {
+  var out = new Array(STAGES.length);
+  for (var i = 0; i < STAGES.length; i++) {
+    var jitter = (i >= 2 && i < LAST_STAGE);
+    out[i] = jitter ? Math.round(STAGES[i].at * (0.75 + 0.75 * unit(seed, i))) : STAGES[i].at;
+  }
+  return out;
+}
+
+/* ticket: { n, text, where, at (ms epoch handed in), claimed }.
+   Returns { index, label, elapsedMs, note, nextAtMs (null when final), final }. */
+function stage(ticket, nowMs) {
+  var seed = hashSeed(ticket.n, ticket.text);
+  var elapsed = nowMs - ticket.at;
+  if (!(elapsed > 0) || !isFinite(elapsed)) elapsed = 0;
+  var th = thresholds(seed);
+  var idx = 0;
+  for (var i = 1; i < th.length; i++) if (th[i] <= elapsed) idx = i;
+  return {
+    index: idx,
+    label: STAGES[idx].label,
+    elapsedMs: elapsed,
+    note: pick(STAGES[idx].notes, seed, 20 + idx),
+    nextAtMs: idx < LAST_STAGE ? ticket.at + th[idx + 1] : null,
+    final: idx === LAST_STAGE
+  };
+}
+
+/* The butler's remark on a claim, which depends on the stage reached. */
+function claimRemark(ticket, nowMs) {
+  var st = stage(ticket, nowMs);
+  var seed = hashSeed(ticket.n, ticket.text);
+  return pick(STAGES[st.index].claims, seed, 40 + st.index);
+}
+
+function pad(n, w) { var s = String(n); while (s.length < w) s = "0" + s; return s; }
+function fmtTicket(n) { return "LP-" + pad(n, 4); }
+
+var MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+/* "14 DEC 2026", in UTC, by civil-from-days so no Date object is needed. */
+function stamp(ms) {
+  var z = Math.floor(ms / DAY) + 719468;
+  var era = Math.floor(z / 146097);
+  var doe = z - era * 146097;
+  var yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  var y = yoe + era * 400;
+  var doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  var mp = Math.floor((5 * doy + 2) / 153);
+  var d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  var m = mp < 10 ? mp + 3 : mp - 9;
+  if (m <= 2) y += 1;
+  return d + " " + MONTHS[m - 1] + " " + y;
+}
+
+function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+function ageText(ms) {
+  if (!(ms >= 0) || !isFinite(ms)) ms = 0;
+  if (ms < 10 * SECOND) return "just now";
+  if (ms < MINUTE) return plural(Math.floor(ms / SECOND), "second") + " ago";
+  if (ms < HOUR) return plural(Math.floor(ms / MINUTE), "minute") + " ago";
+  if (ms < DAY) return plural(Math.floor(ms / HOUR), "hour") + " ago";
+  return plural(Math.floor(ms / DAY), "day") + " ago";
+}
+
+function esc(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+/* Break text into at most maxLines lines of at most width characters; the last
+   line ends in an ellipsis if text was dropped. */
+function wrapLines(text, width, maxLines) {
+  var chunks = [], lines = [], cur = "";
+  String(text).split(/\s+/).filter(Boolean).forEach(function (w) {
+    while (w.length > width) { chunks.push(w.slice(0, width)); w = w.slice(width); }
+    chunks.push(w);
+  });
+  chunks.forEach(function (c) {
+    if (!cur) cur = c;
+    else if ((cur + " " + c).length <= width) cur += " " + c;
+    else { lines.push(cur); cur = c; }
+  });
+  if (cur) lines.push(cur);
+  if (lines.length > maxLines) {
+    lines = lines.slice(0, maxLines);
+    var last = lines[maxLines - 1];
+    if (last.length >= width) last = last.slice(0, width - 1);
+    lines[maxLines - 1] = last + "\u2026";
+  }
+  return lines;
+}
+
+/* The luggage tag, as an SVG string. Every piece of user text is escaped. */
+function tagSvg(ticket) {
+  var item = wrapLines(ticket.text, 20, 3);
+  var where = wrapLines(ticket.where ? ticket.where : "not stated", 22, 2);
+  var no = fmtTicket(ticket.n);
+  var s = "";
+  s += '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 380" role="img" aria-label="Luggage tag ' + esc(no) + ': ' + esc(ticket.text) + '">';
+  s += '<title>' + esc(no) + '</title>';
+  s += '<path d="M120 40 C60 -6 40 40 70 52" fill="none" stroke="#6b4a2a" stroke-width="3" stroke-linecap="round"/>';
+  s += '<path d="M120 40 C180 -6 200 40 170 52" fill="none" stroke="#6b4a2a" stroke-width="3" stroke-linecap="round"/>';
+  s += '<polygon points="60,20 180,20 230,70 230,368 10,368 10,70" fill="#c58a50" stroke="#6b4423" stroke-width="3" stroke-linejoin="round"/>';
+  s += '<polygon points="68,28 172,28 222,76 222,360 18,360 18,76" fill="none" stroke="#8a5a2c" stroke-width="1.5" stroke-dasharray="4 3"/>';
+  s += '<circle cx="120" cy="52" r="13" fill="#3b2616" stroke="#6b4423" stroke-width="3"/>';
+  s += '<circle cx="120" cy="52" r="7" fill="#e8d3ad"/>';
+  s += '<text x="120" y="96" text-anchor="middle" font-family="Georgia,serif" font-size="10" letter-spacing="2" fill="#2a1a10">LOST PROPERTY OFFICE</text>';
+  s += '<text x="120" y="109" text-anchor="middle" font-family="Georgia,serif" font-size="10" letter-spacing="2" fill="#2a1a10">OF CLIVE</text>';
+  s += '<line x1="30" y1="118" x2="210" y2="118" stroke="#2a1a10" stroke-width="1"/>';
+  s += '<text x="120" y="152" text-anchor="middle" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="32" font-weight="700" fill="#2a1a10">' + esc(no) + '</text>';
+  s += '<text x="30" y="182" font-family="Georgia,serif" font-size="10" font-style="italic" fill="#3b2616">Item:</text>';
+  for (var i = 0; i < item.length; i++) {
+    s += '<text x="30" y="' + (200 + i * 18) + '" font-family="Georgia,serif" font-size="15" font-weight="700" fill="#2a1a10">' + esc(item[i]) + '</text>';
+  }
+  s += '<text x="30" y="268" font-family="Georgia,serif" font-size="10" font-style="italic" fill="#3b2616">Last had at:</text>';
+  for (var j = 0; j < where.length; j++) {
+    s += '<text x="30" y="' + (284 + j * 15) + '" font-family="Georgia,serif" font-size="12" fill="#2a1a10">' + esc(where[j]) + '</text>';
+  }
+  s += '<g transform="rotate(-8 120 336)">';
+  s += '<rect x="46" y="318" width="148" height="34" fill="none" stroke="#9c2a1f" stroke-width="3" rx="2"/>';
+  s += '<text x="120" y="332" text-anchor="middle" font-family="Georgia,serif" font-size="9" letter-spacing="2" fill="#9c2a1f">RECEIVED</text>';
+  s += '<text x="120" y="346" text-anchor="middle" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="13" font-weight="700" fill="#9c2a1f">' + esc(stamp(ticket.at)) + '</text>';
+  s += '</g>';
+  s += '</svg>';
+  return s;
+}
+
+/* ---- ledger: shape { v: 1, next: <int>, items: [ticket...], recovered: bool } ---- */
+
+function emptyLedger() { return { v: 1, next: 1, items: [], recovered: false }; }
+
+function cleanText(s, max) {
+  return String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, max).trim();
+}
+
+function validTicket(t) {
+  if (!t || typeof t !== "object") return null;
+  if (typeof t.n !== "number" || !isFinite(t.n) || t.n < 1 || Math.floor(t.n) !== t.n) return null;
+  if (typeof t.text !== "string" || !cleanText(t.text, MAX_TEXT)) return null;
+  if (typeof t.at !== "number" || !isFinite(t.at)) return null;
+  var out = { n: t.n, text: cleanText(t.text, MAX_TEXT), where: cleanText(typeof t.where === "string" ? t.where : "", MAX_WHERE), at: t.at, claimed: null };
+  var c = t.claimed;
+  if (c && typeof c === "object" && typeof c.at === "number" && isFinite(c.at) &&
+      typeof c.index === "number" && c.index >= 0 && c.index <= LAST_STAGE && Math.floor(c.index) === c.index &&
+      typeof c.remark === "string") {
+    out.claimed = { at: c.at, index: c.index, remark: c.remark.slice(0, 300) };
+  }
+  return out;
+}
+
+/* Read the ledger. Anything unreadable (storage throwing, bad JSON, wrong
+   shape) gives a fresh ledger flagged recovered; bad entries are dropped. */
+function readLedger(storage) {
+  var raw;
+  try { raw = storage.getItem(KEY); } catch (e) { return emptyLedger(); }
+  if (raw == null) return emptyLedger();
+  var data;
+  try { data = JSON.parse(raw); } catch (e) { var bad = emptyLedger(); bad.recovered = true; return bad; }
+  if (!data || typeof data !== "object" || !Array.isArray(data.items)) { var bad2 = emptyLedger(); bad2.recovered = true; return bad2; }
+  var seen = {}, items = [], maxN = 0, dropped = false;
+  for (var i = 0; i < data.items.length && items.length < MAX_ITEMS; i++) {
+    var t = validTicket(data.items[i]);
+    if (!t || seen[t.n]) { dropped = true; continue; }
+    seen[t.n] = true;
+    items.push(t);
+    if (t.n > maxN) maxN = t.n;
+  }
+  var next = (typeof data.next === "number" && isFinite(data.next) && data.next >= 1) ? Math.floor(data.next) : 1;
+  if (next <= maxN) next = maxN + 1;
+  return { v: 1, next: next, items: items, recovered: dropped };
+}
+
+function writeLedger(storage, ledger) {
+  try {
+    storage.setItem(KEY, JSON.stringify({ v: 1, next: ledger.next, items: ledger.items }));
+    return true;
+  } catch (e) { return false; }
+}
+
+/* Hand something in. Returns { ok, ticket, ledger, saved } or { ok:false, reason }. */
+function addItem(storage, text, where, nowMs) {
+  var t = cleanText(text, MAX_TEXT);
+  if (!t) return { ok: false, reason: "empty" };
+  var ledger = readLedger(storage);
+  if (ledger.items.length >= MAX_ITEMS) return { ok: false, reason: "full" };
+  var ticket = { n: ledger.next, text: t, where: cleanText(where, MAX_WHERE), at: nowMs, claimed: null };
+  ledger.items.push(ticket);
+  ledger.next += 1;
+  var saved = writeLedger(storage, ledger);
+  return { ok: true, ticket: ticket, ledger: ledger, saved: saved };
+}
+
+/* Close a ticket. Always closes an open ticket; the remark depends on its stage.
+   Returns { ok, ticket, stage, remark, ledger, saved } or { ok:false, reason }. */
+function claimItem(storage, n, nowMs) {
+  var ledger = readLedger(storage);
+  var ticket = null;
+  for (var i = 0; i < ledger.items.length; i++) if (ledger.items[i].n === n) ticket = ledger.items[i];
+  if (!ticket) return { ok: false, reason: "unknown" };
+  if (ticket.claimed) return { ok: false, reason: "closed", ticket: ticket };
+  var st = stage(ticket, nowMs);
+  var remark = claimRemark(ticket, nowMs);
+  ticket.claimed = { at: nowMs, index: st.index, remark: remark };
+  var saved = writeLedger(storage, ledger);
+  return { ok: true, ticket: ticket, stage: st, remark: remark, ledger: ledger, saved: saved };
+}
+
+/* Burn the ledger: removes the key and returns a fresh ledger. Ticket numbers
+   start again from LP-0001. */
+function resetLedger(storage) {
+  var ok = true;
+  try { storage.removeItem(KEY); } catch (e) { ok = false; }
+  var l = emptyLedger();
+  l.saved = ok;
+  return l;
+}
+/* ===== CORE END ===== */
+</script>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var form = $("lp-form"), fItem = $("lp-item"), fWhere = $("lp-where");
+  var butler = $("lp-butler"), issued = $("lp-issued"), tagbox = $("lp-tagbox"), issuedNote = $("lp-issued-note");
+  var list = $("lp-list"), empty = $("lp-empty");
+
+  /* localStorage can be missing or throw (private mode, blocked cookies); the
+     office then keeps its books in memory for the visit and says so. */
+  var store;
+  try { store = window.localStorage; store.getItem(KEY); }
+  catch (e) {
+    var mem = {};
+    store = {
+      getItem: function (k) { return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null; },
+      setItem: function (k, v) { mem[k] = String(v); },
+      removeItem: function (k) { delete mem[k]; }
+    };
+    butler.textContent = "The filing cabinet is locked, sir, so I shall remember things only until you leave.";
+  }
+
+  function say(msg) { butler.textContent = msg; }
+
+  function showTag(ticket, note, drop) {
+    tagbox.innerHTML = tagSvg(ticket);
+    issuedNote.textContent = note || "";
+    issued.hidden = false;
+    issued.classList.remove("lp-drop");
+    if (drop) { void issued.offsetWidth; issued.classList.add("lp-drop"); }
+  }
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function row(t, now) {
+    var li = el("li", "lp-item" + (t.claimed ? " lp-closed" : ""));
+    li.setAttribute("data-n", t.n);
+    var top = el("div", "lp-top");
+    top.appendChild(el("span", "lp-no", fmtTicket(t.n)));
+    var age = el("span", "lp-age", "handed in " + stamp(t.at) + ", " + (t.claimed ? "closed " + stamp(t.claimed.at) : ageText(now - t.at)));
+    age.setAttribute("data-role", "age");
+    top.appendChild(age);
+    li.appendChild(top);
+    li.appendChild(el("p", "lp-what", t.text));
+    if (t.where) li.appendChild(el("p", "lp-where", "Last had at: " + t.where));
+    var status = el("p", "lp-status");
+    var b = el("b"); status.appendChild(document.createTextNode("Status: ")); status.appendChild(b);
+    li.appendChild(status);
+    var note = el("p", "lp-note");
+    li.appendChild(note);
+    if (t.claimed) {
+      b.textContent = "closed (" + STAGES[t.claimed.index].label + ")";
+      note.textContent = "";
+      li.appendChild(el("p", "lp-remark", "\u201C" + t.claimed.remark + "\u201D"));
+    } else {
+      b.setAttribute("data-role", "label"); note.setAttribute("data-role", "note");
+      var st = stage(t, now);
+      b.textContent = st.label; note.textContent = st.note;
+    }
+    var btns = el("div", "lp-btns");
+    var show = el("button", "lp-quiet", "Show tag");
+    show.type = "button"; show.setAttribute("data-act", "show");
+    show.setAttribute("aria-label", "Show tag " + fmtTicket(t.n));
+    btns.appendChild(show);
+    if (!t.claimed) {
+      var claim = el("button", null, "Claim");
+      claim.type = "button"; claim.setAttribute("data-act", "claim");
+      claim.setAttribute("aria-label", "Claim " + fmtTicket(t.n) + ": " + t.text);
+      btns.appendChild(claim);
+    }
+    li.appendChild(btns);
+    return li;
+  }
+
+  function render() {
+    var now = Date.now();
+    var ledger = readLedger(store);
+    list.textContent = "";
+    var items = ledger.items.slice().reverse();
+    for (var i = 0; i < items.length; i++) list.appendChild(row(items[i], now));
+    empty.hidden = items.length > 0;
+    return ledger;
+  }
+
+  /* Refresh ages and stages in place, so focus is not stolen by a re-render. */
+  function tick() {
+    var now = Date.now();
+    var ledger = readLedger(store);
+    var byN = {};
+    ledger.items.forEach(function (t) { byN[t.n] = t; });
+    Array.prototype.forEach.call(list.children, function (li) {
+      var t = byN[li.getAttribute("data-n")];
+      if (!t || t.claimed) return;
+      var st = stage(t, now);
+      li.querySelector('[data-role="age"]').textContent = "handed in " + stamp(t.at) + ", " + ageText(now - t.at);
+      li.querySelector('[data-role="label"]').textContent = st.label;
+      li.querySelector('[data-role="note"]').textContent = st.note;
+    });
+  }
+
+  function findTicket(n) {
+    var l = readLedger(store);
+    for (var i = 0; i < l.items.length; i++) if (l.items[i].n === n) return l.items[i];
+    return null;
+  }
+
+  form.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var r = addItem(store, fItem.value, fWhere.value, Date.now());
+    if (!r.ok) {
+      say(r.reason === "full"
+        ? "The shelves are full, sir. Burn the ledger, or lose fewer things."
+        : "One cannot hand in nothing, sir. Though I grant you many have tried.");
+      fItem.focus();
+      return;
+    }
+    /* Not cleared politely: it is taken from you, with a thud. */
+    fItem.value = ""; fWhere.value = "";
+    form.classList.remove("lp-thud"); void form.offsetWidth; form.classList.add("lp-thud");
+    say("Received, sir, and not to be seen again for some time. Ticket " + fmtTicket(r.ticket.n) + ". Do not lose it; we have a department for that.");
+    showTag(r.ticket, "Ticket " + fmtTicket(r.ticket.n) + ", stamped " + stamp(r.ticket.at) + (r.saved ? "." : ". (Kept in memory only; this browser would not let me write it down.)"), true);
+    render();
+    fItem.focus();
+  });
+
+  list.addEventListener("click", function (ev) {
+    var btn = ev.target.closest ? ev.target.closest("button[data-act]") : null;
+    if (!btn) return;
+    var li = btn.closest("li");
+    var n = Number(li.getAttribute("data-n"));
+    if (btn.getAttribute("data-act") === "show") {
+      var t = findTicket(n);
+      if (t) { showTag(t, "Ticket " + fmtTicket(t.n) + ", stamped " + stamp(t.at) + ".", false); say("Here is the tag for " + fmtTicket(t.n) + ", sir. It looks no happier than it did."); issued.scrollIntoView({ block: "nearest" }); }
+      return;
+    }
+    var r = claimItem(store, n, Date.now());
+    if (!r.ok) { say(r.reason === "closed" ? "That ticket is already closed, sir." : "I have no record of that ticket, sir."); render(); return; }
+    say(r.remark);
+    render();
+  });
+
+  $("lp-burn").addEventListener("click", function () {
+    var had = readLedger(store).items.length;
+    if (had && !window.confirm("Burn the whole ledger, " + had + (had === 1 ? " entry" : " entries") + "? There are no carbon copies.")) {
+      say("A wise decision, sir. The ledger is grateful and slightly singed.");
+      return;
+    }
+    resetLedger(store);
+    issued.hidden = true; tagbox.textContent = "";
+    render();
+    say(had ? "Burnt, sir. Every ticket, every item, and one rather good umbrella. The numbering begins again at LP-0001." : "There was nothing to burn, sir, but I admire the gesture.");
+  });
+
+  window.addEventListener("storage", function (ev) { if (ev.key === KEY || ev.key === null) render(); });
+
+  var first = render();
+  if (first.recovered) say("The ledger had suffered water damage, sir, and what could be read has been kept.");
+  else if (first.items.length) {
+    var open = first.items.filter(function (t) { return !t.claimed; }).length;
+    say(open ? "Welcome back, sir. " + (open === 1 ? "One item remains" : open + " items remain") + " on the books. Do read the ledger; it is mostly sighs."
+             : "Welcome back, sir. Every ticket is closed, which is unusual, and a little suspicious.");
+  }
+  setInterval(tick, 15000);
+})();
+</script>
+</body>
+</html>

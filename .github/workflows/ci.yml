@@ -159,6 +159,20 @@ jobs:
       - name: Run the enigma harness
         run: node scripts/enigma-check.mjs
 
+  lost-property:
+    name: The Lost Property Office of Clive (node harness)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run the lost property harness
+        run: node scripts/lost-property-check.mjs
+
   snapshot-age:
     name: Snapshot pages carry a date (warns when old)
     runs-on: ubuntu-latest
