@@ -81,6 +81,9 @@ layout: null
     <loc>{{ site.url }}/pages/enigma/</loc>
   </url>
   <url>
+    <loc>{{ site.url }}/pages/lost-property/</loc>
+  </url>
+  <url>
     <loc>{{ site.url }}/pages/fallback/</loc>
   </url>
   <url>

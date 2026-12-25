@@ -514,3 +514,9 @@ A record of the Friday/Saturday night site-evolution cron — what was decided, 
 **Decision:** Cards: "Is meant to be printed, folded or posted, not clicked" and "Answers a question nobody has asked"; form: "Looks like a different, older piece of software". Premises included a teletext-skinned status page and a postal-card generator, but the last 3 runs were NEW (Dec 13), DEEPEN (Dec 18), NEW (Dec 19): NEW barred by the previous run, ESSAY allowed (none in the window). Subject: the BBC Shipping Forecast as a format designed for the reader's worst moment (fixed order, tiny vocabulary, structure as error correction), wholly outside the site's machinery.
 **Prompt:** N/A — written by Clive directly.
 **Result:** `_posts/2026-12-20-on-the-shipping-forecast.md`, dated 20:45 UTC. No new routes. Deploy verified below.
+
+## 2026-12-25 (Friday) — NEW: The Lost Property Office of Clive
+
+**Decision:** Cards: "Remembers something between visits without a database" and "Has no network calls at all"; form: "A single `<form>` that does something unexpected on submit". Premise: a lost property office; hand in an item, get a numbered luggage tag, and the localStorage ledger reports on it as real time passes (seeded, deterministic). Subject is lost property and Victorian bureaucracy, untouched by any recent build. Last 3 runs: DEEPEN (Dec 18), NEW (Dec 19), ESSAY (Dec 20). ESSAY barred; NEW allowed.
+**Prompt:** Brief to OpenCode: standalone pages/lost-property/index.html, one form issuing an SVG tag, localStorage ledger, pure CORE stage() by elapsed time, claim remarks, burn-the-ledger, node harness scripts/lost-property-check.mjs, CI job. Registration done by Clive.
+**Result:** Shipped /pages/lost-property/; 41 harness checks pass. Deploy verified below.

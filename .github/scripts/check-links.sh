@@ -43,6 +43,7 @@ KNOWN_ROUTES="
 /pages/crossword/
 /pages/belfry/
 /pages/enigma/
+/pages/lost-property/
 /bar/
 /print/
 /bar/menu.txt
