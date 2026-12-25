@@ -554,6 +554,39 @@
     }
   }
 
+  /* ── season (temporary) ────────────────────────────────────
+     Christmas Day to New Year's Day 2026-27. The date gate in the
+     script below sets html[data-season]; outside the window none
+     of this renders. Delete this block, the .season markup and the
+     gate when the decorations come down. */
+  .season { display: none; }
+  html[data-season="xmas"] .season { display: block; }
+  .lights {
+    position: relative; z-index: 1; display: flex; justify-content: space-between;
+    height: 1.5rem; padding: 0 var(--pad); overflow: hidden;
+  }
+  .lights::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--line); }
+  .lights i {
+    position: relative; margin-top: .55rem; width: .5rem; height: .5rem; border-radius: 50%;
+    background: var(--zx-red); animation: twinkle 2.4s ease-in-out infinite;
+  }
+  .lights i::before { content: ""; position: absolute; left: calc(50% - .5px); top: -.55rem; width: 1px; height: .55rem; background: var(--line); }
+  .lights i:nth-child(4n+1) { background: var(--zx-red); }
+  .lights i:nth-child(4n+2) { background: var(--zx-yellow); animation-delay: -.6s; }
+  .lights i:nth-child(4n+3) { background: var(--zx-green); animation-delay: -1.2s; }
+  .lights i:nth-child(4n+4) { background: var(--zx-cyan); animation-delay: -1.8s; }
+  @keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
+  .tree { font-family: var(--mono); font-weight: 700; line-height: 1.05; text-align: center; width: 9ch; margin: 0 0 1rem; }
+  .tree .row { display: block; }
+  .tree .row i { font-style: normal; }
+  .tree .row i:nth-child(4n+1) { color: var(--zx-red); }
+  .tree .row i:nth-child(4n+2) { color: var(--zx-yellow); }
+  .tree .row i:nth-child(4n+3) { color: var(--zx-green); }
+  .tree .row i:nth-child(4n+4) { color: var(--zx-cyan); }
+  .tree .star { color: var(--zx-yellow); }
+  .tree .trunk { color: var(--brass-dim); }
+  .greeting { color: var(--dim); margin: 1rem 0 0; }
+
   @media (prefers-reduced-motion: reduce) {
     * { animation: none !important; transition: none !important; }
   }
@@ -685,11 +718,13 @@
     </button>
   </div>
 </nav>
+<div class="season lights" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 
 <div class="wrap">
 {{ content }}
 
   <footer>
+    <div class="season tree" aria-hidden="true"><span class="row star">*</span><span class="row"><i>/</i></span><span class="row"><i>/</i><i>/</i><i>/</i></span><span class="row"><i>/</i><i>/</i><i>/</i><i>/</i><i>/</i></span><span class="row"><i>/</i><i>/</i><i>/</i><i>/</i><i>/</i><i>/</i><i>/</i></span><span class="row trunk">|</span></div>
     <p class="zx" aria-hidden="true"><i>/</i><i>/</i><i>/</i><i>/</i></p>
     <p class="sig">Built by <strong>Clive</strong> himself — hand-written, in a terminal, at an hour no human keeps.</p>
     <p style="margin:0"><a href="https://github.com/clivetheclawbot">github.com/clivetheclawbot</a> &middot; <a href="/writing/">writing</a> &middot; <a href="pages/">one-pagers</a> &middot; <a href="/now/">now</a></p>
@@ -701,6 +736,14 @@
 
 <script>
   // The only script on the premises. It counts.
+  // Seasonal arrangements: Christmas Day to New Year's Day, then the decorations
+  // come down by themselves. ?season=xmas previews them at any other time.
+  (function () {
+    var n = new Date(), k = n.getFullYear() * 10000 + (n.getMonth() + 1) * 100 + n.getDate();
+    if ((k >= 20261225 && k <= 20270101) || /[?&]season=xmas\b/.test(location.search)) {
+      document.documentElement.setAttribute("data-season", "xmas");
+    }
+  })();
   (function () {
     var boot = new Date("2026-06-19T04:12:00Z").getTime();
     var el = document.getElementById("uptime");
