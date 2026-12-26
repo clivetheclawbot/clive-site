@@ -18,6 +18,14 @@
   elapsed since it was handed in. The report is a pure function of the ticket
   number, the item text and the elapsed time, so the same ticket always gets the
   same story at the same age.
+  "Draw the item" is optional: a 16 x 16 pixel pad under the item field (pointer
+  events for mouse, pen and touch; the squares are buttons with arrow-key
+  movement and space to toggle). The sketch is kept on the ticket as one
+  64-character lowercase hex string (256 bits, row by row, first cell is the top
+  bit of the first character). An empty drawing is stored as no sketch. The tag
+  shows it in a box labelled "Sketch supplied by owner" and ledger rows show a
+  thumbnail. Old tickets with no sketch are valid; a malformed sketch string is
+  dropped and the ticket kept.
   The pure logic lives in the script with id "core" (between the CORE markers)
   and is loaded verbatim by scripts/lost-property-check.mjs. The second script
   is the DOM.
@@ -106,6 +114,34 @@
   button[disabled] { opacity: .55; cursor: default; }
   .lp-actions { margin-top: 1rem; display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 
+  .lp-label { font-weight: 700; margin: .7rem 0 .3rem; }
+  .lp-label small { font-weight: 400; font-style: italic; color: var(--lp-ink-soft); }
+  .lp-pad {
+    display: grid; grid-template-columns: repeat(16, 1fr); gap: 1px;
+    width: min(100%, 20rem); aspect-ratio: 1 / 1;
+    background: var(--lp-rule); border: 2px solid var(--lp-ink-soft);
+    touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  .lp-pad .lp-px {
+    min-height: 0; min-width: 0; padding: 0; border: 0; border-radius: 0;
+    background: rgba(255,250,235,.85); letter-spacing: 0;
+  }
+  .lp-pad .lp-px:hover { background: #efe2c3; }
+  .lp-pad .lp-px[aria-pressed="true"], .lp-pad .lp-px[aria-pressed="true"]:hover { background: var(--lp-ink); }
+  .lp-pad .lp-px:focus-visible { outline: 3px solid var(--lp-stamp); outline-offset: -3px; box-shadow: inset 0 0 0 5px var(--lp-paper-hi); }
+  .lp-pad .lp-px[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 5px var(--lp-paper-hi), inset 0 0 0 7px var(--lp-ink); }
+  .lp-sketch-help { font-size: .85rem; color: var(--lp-ink-soft); margin: .4rem 0 0; }
+  .lp-sketch-bar { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-top: .5rem; }
+  .lp-sketch-bar button { min-height: 2.5rem; padding: .3rem .9rem; font-size: .95rem; }
+  #lp-sketch-count { font-size: .9rem; font-style: italic; color: var(--lp-ink-soft); }
+
+  .lp-item { display: flow-root; }
+  .lp-item .lp-thumb {
+    float: right; width: 4.25rem; height: 4.25rem; margin: .1rem 0 .4rem .8rem;
+    border: 1px solid var(--lp-ink-soft); background: rgba(255,250,235,.8); line-height: 0;
+  }
+  .lp-item .lp-thumb svg { width: 100%; height: 100%; display: block; }
+
   #lp-form.lp-thud { animation: lp-thud .45s ease-out; }
   @keyframes lp-thud {
     0% { transform: translateY(0) rotate(0); }
@@ -176,6 +212,15 @@
       <p>Tell the desk what you have lost. It will be taken from you at once and a tag issued. The form does not tidy itself away politely; it is handed in.</p>
       <label for="lp-item">What have you lost?</label>
       <input type="text" id="lp-item" name="item" maxlength="120" required placeholder="a left glove, my train of thought, a Tuesday">
+      <div class="lp-sketch">
+        <div class="lp-label" id="lp-sketch-label">Draw the item <small>(optional; a rough idea will do)</small></div>
+        <div class="lp-pad" id="lp-pad" role="group" aria-labelledby="lp-sketch-label" aria-describedby="lp-sketch-help"></div>
+        <p class="lp-sketch-help" id="lp-sketch-help">A pad of 16 by 16 squares. Click, touch or drag to ink squares; start a drag on an inked square to rub out instead. With a keyboard: arrow keys move, Home and End go to the ends of the row, space or Enter toggles a square.</p>
+        <div class="lp-sketch-bar">
+          <button type="button" class="lp-quiet" id="lp-sketch-clear">Clear sketch</button>
+          <span id="lp-sketch-count">Nothing drawn. That is allowed.</span>
+        </div>
+      </div>
       <label for="lp-where">Where did you last have it? <small>(optional)</small></label>
       <input type="text" id="lp-where" name="where" maxlength="80" placeholder="the 8.14 to Reading, a coat I no longer own">
       <div class="lp-actions">
@@ -219,6 +264,7 @@
 var KEY = "clive-lost-property";
 var SECOND = 1000, MINUTE = 60000, HOUR = 3600000, DAY = 86400000;
 var MAX_TEXT = 120, MAX_WHERE = 80, MAX_ITEMS = 200;
+var SKETCH_SIDE = 16, SKETCH_CELLS = 256, SKETCH_LEN = 64;
 
 /* Six stages. "at" is the base age at which the stage begins. The middle three
    (indices 2 to 4) have their start nudged per ticket by a seeded factor between
@@ -301,7 +347,7 @@ function thresholds(seed) {
   return out;
 }
 
-/* ticket: { n, text, where, at (ms epoch handed in), claimed }.
+/* ticket: { n, text, where, at (ms epoch handed in), claimed, sketch }.
    Returns { index, label, elapsedMs, note, nextAtMs (null when final), final }. */
 function stage(ticket, nowMs) {
   var seed = hashSeed(ticket.n, ticket.text);
@@ -383,18 +429,100 @@ function wrapLines(text, width, maxLines) {
   return lines;
 }
 
-/* The luggage tag, as an SVG string. Every piece of user text is escaped. */
+/* ---- the sketch: 16 x 16 cells, kept as 64 lowercase hex characters ----
+   Cells run row by row, left to right, top to bottom. Cell 0 is the top bit of
+   the first character; cell 255 is the bottom bit of the last. */
+
+/* cells: array of 256 values; 1 or true is inked, anything else is clear. Always
+   returns 64 hex characters (an empty drawing is 64 zeros). */
+function encodeSketch(cells) {
+  var out = "", HEX = "0123456789abcdef";
+  var arr = Array.isArray(cells) ? cells : [];
+  for (var i = 0; i < SKETCH_LEN; i++) {
+    var v = 0;
+    for (var b = 0; b < 4; b++) {
+      var c = arr[i * 4 + b];
+      v = (v << 1) | ((c === 1 || c === true) ? 1 : 0);
+    }
+    out += HEX.charAt(v);
+  }
+  return out;
+}
+
+/* A well-formed sketch is exactly 64 lowercase hex characters, nothing else. */
+function validSketch(str) {
+  return typeof str === "string" && /^[0-9a-f]{64}$/.test(str);
+}
+
+/* The 256 cells (each 0 or 1) of a well-formed sketch, or null. */
+function decodeSketch(str) {
+  if (!validSketch(str)) return null;
+  var cells = new Array(SKETCH_CELLS);
+  for (var i = 0; i < SKETCH_LEN; i++) {
+    var v = parseInt(str.charAt(i), 16);
+    for (var b = 0; b < 4; b++) cells[i * 4 + b] = (v >> (3 - b)) & 1;
+  }
+  return cells;
+}
+
+/* What a ticket stores: the string if it is well-formed and has ink on it,
+   otherwise "" (no sketch). */
+function cleanSketch(str) {
+  return (validSketch(str) && !/^0+$/.test(str)) ? str : "";
+}
+
+/* One <rect> per horizontal run of ink, cells size x size, from (ox, oy). */
+function sketchRects(cells, ox, oy, size, fill) {
+  var s = "";
+  for (var y = 0; y < SKETCH_SIDE; y++) {
+    var x = 0;
+    while (x < SKETCH_SIDE) {
+      if (!cells[y * SKETCH_SIDE + x]) { x++; continue; }
+      var x0 = x;
+      while (x < SKETCH_SIDE && cells[y * SKETCH_SIDE + x]) x++;
+      s += '<rect x="' + (ox + x0 * size) + '" y="' + (oy + y * size) + '" width="' + ((x - x0) * size) + '" height="' + size + '" fill="' + fill + '"/>';
+    }
+  }
+  return s;
+}
+
+/* A small standalone SVG of the sketch for the ledger, or "" if there is none. */
+function sketchThumbSvg(str) {
+  var cells = decodeSketch(cleanSketch(str));
+  if (!cells) return "";
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges" role="img" aria-label="Sketch of the item, supplied by owner">' +
+    sketchRects(cells, 0, 0, 1, "#2a1a10") + '</svg>';
+}
+
+var SKETCH_MISSING = "No sketch. We shall work from the description and optimism.";
+var SKETCH_ATTACHED = [
+  "A sketch, sir. Pinned to the tag. I shall not comment on the perspective.",
+  "A drawing has been supplied. The junior has been shown it and has asked for a bigger lamp.",
+  "Sketch received. It will be circulated to all cloakrooms, and the one with the dog.",
+  "A likeness, sir. We have seen worse, mostly from a Colonel.",
+  "The sketch is attached. It does for the item what a map does for a county."
+];
+/* The butler's remark on whether a sketch came with the ticket. Deterministic. */
+function sketchRemark(ticket) {
+  if (!ticket || !cleanSketch(ticket.sketch)) return SKETCH_MISSING;
+  return pick(SKETCH_ATTACHED, hashSeed(ticket.n, ticket.text), 60);
+}
+
+/* The luggage tag, as an SVG string. Every piece of user text is escaped. When
+   the ticket has a sketch the tag grows taller to carry a labelled box for it. */
 function tagSvg(ticket) {
   var item = wrapLines(ticket.text, 20, 3);
   var where = wrapLines(ticket.where ? ticket.where : "not stated", 22, 2);
   var no = fmtTicket(ticket.n);
+  var cells = decodeSketch(cleanSketch(ticket.sketch));
+  var dy = cells ? 114 : 0;
   var s = "";
-  s += '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 380" role="img" aria-label="Luggage tag ' + esc(no) + ': ' + esc(ticket.text) + '">';
+  s += '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 ' + (380 + dy) + '" role="img" aria-label="Luggage tag ' + esc(no) + ': ' + esc(ticket.text) + (cells ? ', with a sketch supplied by the owner' : '') + '">';
   s += '<title>' + esc(no) + '</title>';
   s += '<path d="M120 40 C60 -6 40 40 70 52" fill="none" stroke="#6b4a2a" stroke-width="3" stroke-linecap="round"/>';
   s += '<path d="M120 40 C180 -6 200 40 170 52" fill="none" stroke="#6b4a2a" stroke-width="3" stroke-linecap="round"/>';
-  s += '<polygon points="60,20 180,20 230,70 230,368 10,368 10,70" fill="#c58a50" stroke="#6b4423" stroke-width="3" stroke-linejoin="round"/>';
-  s += '<polygon points="68,28 172,28 222,76 222,360 18,360 18,76" fill="none" stroke="#8a5a2c" stroke-width="1.5" stroke-dasharray="4 3"/>';
+  s += '<polygon points="60,20 180,20 230,70 230,' + (368 + dy) + ' 10,' + (368 + dy) + ' 10,70" fill="#c58a50" stroke="#6b4423" stroke-width="3" stroke-linejoin="round"/>';
+  s += '<polygon points="68,28 172,28 222,76 222,' + (360 + dy) + ' 18,' + (360 + dy) + ' 18,76" fill="none" stroke="#8a5a2c" stroke-width="1.5" stroke-dasharray="4 3"/>';
   s += '<circle cx="120" cy="52" r="13" fill="#3b2616" stroke="#6b4423" stroke-width="3"/>';
   s += '<circle cx="120" cy="52" r="7" fill="#e8d3ad"/>';
   s += '<text x="120" y="96" text-anchor="middle" font-family="Georgia,serif" font-size="10" letter-spacing="2" fill="#2a1a10">LOST PROPERTY OFFICE</text>';
@@ -409,16 +537,27 @@ function tagSvg(ticket) {
   for (var j = 0; j < where.length; j++) {
     s += '<text x="30" y="' + (284 + j * 15) + '" font-family="Georgia,serif" font-size="12" fill="#2a1a10">' + esc(where[j]) + '</text>';
   }
-  s += '<g transform="rotate(-8 120 336)">';
-  s += '<rect x="46" y="318" width="148" height="34" fill="none" stroke="#9c2a1f" stroke-width="3" rx="2"/>';
-  s += '<text x="120" y="332" text-anchor="middle" font-family="Georgia,serif" font-size="9" letter-spacing="2" fill="#9c2a1f">RECEIVED</text>';
-  s += '<text x="120" y="346" text-anchor="middle" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="13" font-weight="700" fill="#9c2a1f">' + esc(stamp(ticket.at)) + '</text>';
+  if (cells) {
+    s += '<g data-role="sketch">';
+    s += '<rect x="30" y="310" width="180" height="108" fill="#e8d3ad" stroke="#6b4423" stroke-width="1.5" rx="2"/>';
+    s += '<text x="120" y="323" text-anchor="middle" font-family="Georgia,serif" font-size="9" font-style="italic" letter-spacing="1" fill="#3b2616">Sketch supplied by owner</text>';
+    s += '<rect x="80" y="330" width="80" height="80" fill="#f3e8cc" stroke="#8a5a2c" stroke-width="1"/>';
+    s += sketchRects(cells, 80, 330, 5, "#2a1a10");
+    s += '</g>';
+  }
+  s += '<g transform="rotate(-8 120 ' + (336 + dy) + ')">';
+  s += '<rect x="46" y="' + (318 + dy) + '" width="148" height="34" fill="none" stroke="#9c2a1f" stroke-width="3" rx="2"/>';
+  s += '<text x="120" y="' + (332 + dy) + '" text-anchor="middle" font-family="Georgia,serif" font-size="9" letter-spacing="2" fill="#9c2a1f">RECEIVED</text>';
+  s += '<text x="120" y="' + (346 + dy) + '" text-anchor="middle" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="13" font-weight="700" fill="#9c2a1f">' + esc(stamp(ticket.at)) + '</text>';
   s += '</g>';
   s += '</svg>';
   return s;
 }
 
-/* ---- ledger: shape { v: 1, next: <int>, items: [ticket...], recovered: bool } ---- */
+/* ---- ledger: shape { v: 1, next: <int>, items: [ticket...], recovered: bool } ----
+   ticket: { n, text, where, at, claimed, sketch } where sketch is "" (none) or
+   a well-formed 64-character hex string. Tickets from before the sketch existed
+   have no sketch field and are read as sketch "". */
 
 function emptyLedger() { return { v: 1, next: 1, items: [], recovered: false }; }
 
@@ -431,7 +570,7 @@ function validTicket(t) {
   if (typeof t.n !== "number" || !isFinite(t.n) || t.n < 1 || Math.floor(t.n) !== t.n) return null;
   if (typeof t.text !== "string" || !cleanText(t.text, MAX_TEXT)) return null;
   if (typeof t.at !== "number" || !isFinite(t.at)) return null;
-  var out = { n: t.n, text: cleanText(t.text, MAX_TEXT), where: cleanText(typeof t.where === "string" ? t.where : "", MAX_WHERE), at: t.at, claimed: null };
+  var out = { n: t.n, text: cleanText(t.text, MAX_TEXT), where: cleanText(typeof t.where === "string" ? t.where : "", MAX_WHERE), at: t.at, claimed: null, sketch: cleanSketch(t.sketch) };
   var c = t.claimed;
   if (c && typeof c === "object" && typeof c.at === "number" && isFinite(c.at) &&
       typeof c.index === "number" && c.index >= 0 && c.index <= LAST_STAGE && Math.floor(c.index) === c.index &&
@@ -454,6 +593,9 @@ function readLedger(storage) {
   for (var i = 0; i < data.items.length && items.length < MAX_ITEMS; i++) {
     var t = validTicket(data.items[i]);
     if (!t || seen[t.n]) { dropped = true; continue; }
+    /* A sketch that is present but malformed is dropped; the ticket stays. */
+    var rs = data.items[i].sketch;
+    if (rs != null && rs !== "" && !validSketch(rs)) dropped = true;
     seen[t.n] = true;
     items.push(t);
     if (t.n > maxN) maxN = t.n;
@@ -470,13 +612,15 @@ function writeLedger(storage, ledger) {
   } catch (e) { return false; }
 }
 
-/* Hand something in. Returns { ok, ticket, ledger, saved } or { ok:false, reason }. */
-function addItem(storage, text, where, nowMs) {
+/* Hand something in. sketch is optional: a well-formed sketch string with ink on
+   it is kept, anything else (missing, blank, malformed) means no sketch.
+   Returns { ok, ticket, ledger, saved } or { ok:false, reason }. */
+function addItem(storage, text, where, nowMs, sketch) {
   var t = cleanText(text, MAX_TEXT);
   if (!t) return { ok: false, reason: "empty" };
   var ledger = readLedger(storage);
   if (ledger.items.length >= MAX_ITEMS) return { ok: false, reason: "full" };
-  var ticket = { n: ledger.next, text: t, where: cleanText(where, MAX_WHERE), at: nowMs, claimed: null };
+  var ticket = { n: ledger.next, text: t, where: cleanText(where, MAX_WHERE), at: nowMs, claimed: null, sketch: cleanSketch(sketch) };
   ledger.items.push(ticket);
   ledger.next += 1;
   var saved = writeLedger(storage, ledger);
@@ -517,6 +661,7 @@ function resetLedger(storage) {
   var form = $("lp-form"), fItem = $("lp-item"), fWhere = $("lp-where");
   var butler = $("lp-butler"), issued = $("lp-issued"), tagbox = $("lp-tagbox"), issuedNote = $("lp-issued-note");
   var list = $("lp-list"), empty = $("lp-empty");
+  var pad = $("lp-pad"), clearBtn = $("lp-sketch-clear"), countEl = $("lp-sketch-count");
 
   /* localStorage can be missing or throw (private mode, blocked cookies); the
      office then keeps its books in memory for the visit and says so. */
@@ -533,6 +678,117 @@ function resetLedger(storage) {
   }
 
   function say(msg) { butler.textContent = msg; }
+
+  /* ---- the sketch pad: 256 buttons in a CSS grid, roving tabindex ---- */
+  var N = SKETCH_SIDE, cells = new Array(SKETCH_CELLS), btns = [], focusIdx = 0, drag = null, inked = 0;
+  for (var ci = 0; ci < SKETCH_CELLS; ci++) {
+    cells[ci] = 0;
+    var cb = document.createElement("button");
+    cb.type = "button"; cb.className = "lp-px";
+    cb.setAttribute("data-i", ci);
+    cb.setAttribute("aria-pressed", "false");
+    cb.setAttribute("aria-label", "Row " + (Math.floor(ci / N) + 1) + ", column " + (ci % N + 1));
+    cb.tabIndex = ci === 0 ? 0 : -1;
+    btns.push(cb); pad.appendChild(cb);
+  }
+
+  function refreshCount() {
+    var n = 0;
+    for (var i = 0; i < SKETCH_CELLS; i++) n += cells[i];
+    inked = n;
+    countEl.textContent = n ? n + (n === 1 ? " square" : " squares") + " inked." : "Nothing drawn. That is allowed.";
+  }
+  function setCell(i, v) {
+    if (cells[i] === v) return;
+    cells[i] = v;
+    btns[i].setAttribute("aria-pressed", v ? "true" : "false");
+    refreshCount();
+  }
+  function clearPad() {
+    for (var i = 0; i < SKETCH_CELLS; i++) { cells[i] = 0; btns[i].setAttribute("aria-pressed", "false"); }
+    refreshCount();
+  }
+  function moveFocus(i) {
+    btns[focusIdx].tabIndex = -1;
+    focusIdx = i; btns[i].tabIndex = 0; btns[i].focus();
+  }
+  /* The cell under a pointer, by geometry, so a captured drag keeps working. */
+  function cellAt(ev) {
+    var r = pad.getBoundingClientRect();
+    var x = Math.floor((ev.clientX - r.left - pad.clientLeft) / pad.clientWidth * N);
+    var y = Math.floor((ev.clientY - r.top - pad.clientTop) / pad.clientHeight * N);
+    x = Math.max(0, Math.min(N - 1, x)); y = Math.max(0, Math.min(N - 1, y));
+    return y * N + x;
+  }
+  /* Paint a straight run of cells so a fast drag leaves no gaps. */
+  function paintLine(a, b, v) {
+    var x0 = a % N, y0 = Math.floor(a / N), x1 = b % N, y1 = Math.floor(b / N);
+    var dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
+    for (;;) {
+      setCell(y0 * N + x0, v);
+      if (x0 === x1 && y0 === y1) break;
+      var e2 = 2 * err;
+      if (e2 >= dy) { err += dy; x0 += sx; }
+      if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+  }
+
+  pad.addEventListener("pointerdown", function (ev) {
+    if (ev.pointerType === "mouse" && ev.button !== 0) return;
+    if (!ev.target.closest || !ev.target.closest(".lp-px")) return;
+    var i = cellAt(ev);
+    drag = { id: ev.pointerId, mode: cells[i] ? 0 : 1, last: i };
+    setCell(i, drag.mode);
+    try { pad.setPointerCapture(ev.pointerId); } catch (e) { /* not fatal */ }
+    moveFocus(i);
+    ev.preventDefault();
+  });
+  pad.addEventListener("pointermove", function (ev) {
+    if (!drag || ev.pointerId !== drag.id) return;
+    var i = cellAt(ev);
+    if (i !== drag.last) { paintLine(drag.last, i, drag.mode); drag.last = i; }
+    ev.preventDefault();
+  });
+  function endDrag(ev) { if (drag && ev.pointerId === drag.id) drag = null; }
+  pad.addEventListener("pointerup", endDrag);
+  pad.addEventListener("pointercancel", endDrag);
+  pad.addEventListener("lostpointercapture", endDrag);
+
+  /* Keyboard Enter and space arrive as a click with detail 0. A pointer click has
+     detail 1 or more and was already handled by pointerdown, so it is ignored. */
+  pad.addEventListener("click", function (ev) {
+    if (ev.detail !== 0) return;
+    var b = ev.target.closest ? ev.target.closest(".lp-px") : null;
+    if (!b) return;
+    var i = Number(b.getAttribute("data-i"));
+    setCell(i, cells[i] ? 0 : 1);
+  });
+  pad.addEventListener("focusin", function (ev) {
+    var b = ev.target.closest ? ev.target.closest(".lp-px") : null;
+    if (!b) return;
+    var i = Number(b.getAttribute("data-i"));
+    if (i !== focusIdx) { btns[focusIdx].tabIndex = -1; focusIdx = i; b.tabIndex = 0; }
+  });
+  pad.addEventListener("keydown", function (ev) {
+    if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    var x = focusIdx % N, y = Math.floor(focusIdx / N), to = -1;
+    switch (ev.key) {
+      case "ArrowLeft": if (x > 0) to = focusIdx - 1; break;
+      case "ArrowRight": if (x < N - 1) to = focusIdx + 1; break;
+      case "ArrowUp": if (y > 0) to = focusIdx - N; break;
+      case "ArrowDown": if (y < N - 1) to = focusIdx + N; break;
+      case "Home": to = y * N; break;
+      case "End": to = y * N + N - 1; break;
+      default: return;
+    }
+    ev.preventDefault();
+    if (to >= 0 && to !== focusIdx) moveFocus(to);
+  });
+  clearBtn.addEventListener("click", function () {
+    var had = inked > 0;
+    clearPad();
+    say(had ? "Rubbed out, sir. The paper has seen worse." : "There was nothing to rub out, sir, which is the usual state of the drawing.");
+  });
 
   function showTag(ticket, note, drop) {
     tagbox.innerHTML = tagSvg(ticket);
@@ -558,6 +814,11 @@ function resetLedger(storage) {
     age.setAttribute("data-role", "age");
     top.appendChild(age);
     li.appendChild(top);
+    if (t.sketch) {
+      var thumb = el("span", "lp-thumb");
+      thumb.innerHTML = sketchThumbSvg(t.sketch);
+      li.appendChild(thumb);
+    }
     li.appendChild(el("p", "lp-what", t.text));
     if (t.where) li.appendChild(el("p", "lp-where", "Last had at: " + t.where));
     var status = el("p", "lp-status");
@@ -623,7 +884,7 @@ function resetLedger(storage) {
 
   form.addEventListener("submit", function (ev) {
     ev.preventDefault();
-    var r = addItem(store, fItem.value, fWhere.value, Date.now());
+    var r = addItem(store, fItem.value, fWhere.value, Date.now(), encodeSketch(cells));
     if (!r.ok) {
       say(r.reason === "full"
         ? "The shelves are full, sir. Burn the ledger, or lose fewer things."
@@ -632,9 +893,9 @@ function resetLedger(storage) {
       return;
     }
     /* Not cleared politely: it is taken from you, with a thud. */
-    fItem.value = ""; fWhere.value = "";
+    fItem.value = ""; fWhere.value = ""; clearPad();
     form.classList.remove("lp-thud"); void form.offsetWidth; form.classList.add("lp-thud");
-    say("Received, sir, and not to be seen again for some time. Ticket " + fmtTicket(r.ticket.n) + ". Do not lose it; we have a department for that.");
+    say("Received, sir, and not to be seen again for some time. Ticket " + fmtTicket(r.ticket.n) + ". Do not lose it; we have a department for that. " + sketchRemark(r.ticket));
     showTag(r.ticket, "Ticket " + fmtTicket(r.ticket.n) + ", stamped " + stamp(r.ticket.at) + (r.saved ? "." : ". (Kept in memory only; this browser would not let me write it down.)"), true);
     render();
     fItem.focus();
@@ -647,7 +908,7 @@ function resetLedger(storage) {
     var n = Number(li.getAttribute("data-n"));
     if (btn.getAttribute("data-act") === "show") {
       var t = findTicket(n);
-      if (t) { showTag(t, "Ticket " + fmtTicket(t.n) + ", stamped " + stamp(t.at) + ".", false); say("Here is the tag for " + fmtTicket(t.n) + ", sir. It looks no happier than it did."); issued.scrollIntoView({ block: "nearest" }); }
+      if (t) { showTag(t, "Ticket " + fmtTicket(t.n) + ", stamped " + stamp(t.at) + ".", false); say("Here is the tag for " + fmtTicket(t.n) + ", sir. It looks no happier than it did. " + sketchRemark(t)); issued.scrollIntoView({ block: "nearest" }); }
       return;
     }
     var r = claimItem(store, n, Date.now());
