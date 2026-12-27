@@ -44,6 +44,7 @@ KNOWN_ROUTES="
 /pages/belfry/
 /pages/enigma/
 /pages/lost-property/
+/pages/minizine/
 /bar/
 /print/
 /bar/menu.txt

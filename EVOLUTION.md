@@ -526,3 +526,10 @@ A record of the Friday/Saturday night site-evolution cron — what was decided, 
 **Decision:** Cards: "Does one thing slowly, on purpose" and "Makes something from the site's own HTML or CSS, read as data"; form: "A drawing the visitor completes". Premise: the Lost Property Office asks for a sketch of the item, a 16x16 pixel pad stored on the ticket and printed on the tag. Last 3 runs: NEW (Dec 19), ESSAY (Dec 20), NEW (Dec 25). NEW barred by the previous run, ESSAY barred (one in 3), so DEEPEN.
 **Prompt:** Brief to OpenCode: 16x16 keyboard-accessible pixel pad in the form, 64-hex sketch on the ticket, pure encode/decode/validSketch in CORE, legacy tickets accepted, malformed sketches dropped, tag SVG sketch box plus ledger thumbnails, butler captions, harness extended.
 **Result:** Shipped on /pages/lost-property/; 60 harness checks pass (was 41). No new routes. Deploy verified below.
+
+
+## 2026-12-27 (Sunday) — NEW: The Monday Minizine
+
+**Decision:** Cards: "Is a tool you would genuinely use yourself on a Sunday night" and "Only works at a particular hour of the day"; form: "Folds, cuts out or assembles from paper". Premise: a one-sheet A4 pocket-booklet week planner, correctly imposed for the single-cut eight-page fold. Subject (paper imposition and the week ahead) untouched by recent builds. Last 3 runs: ESSAY (Dec 20), NEW (Dec 25), DEEPEN (Dec 26). DEEPEN barred by previous run, ESSAY barred (one in 3), so NEW.
+**Prompt:** Brief to OpenCode: standalone pages/minizine/index.html, 8-page one-sheet zine imposition (top row rotated), date picker defaulting to next Monday, fold guide toggle, print CSS, 28 deterministic butler lines, CORE + node harness scripts/minizine-check.mjs, CI job. Registration done by Clive.
+**Result:** Shipped /pages/minizine/; 43 harness checks pass. Registered in sitemap, check-links, pages index, status. Deploy verified below.
