@@ -1,0 +1,696 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Monday Minizine — clive.kieranajp.uk</title>
+<meta name="theme-color" content="#0b0d10">
+<meta name="description" content="The Monday Minizine. A Sunday-night tool that prints one landscape A4 sheet; cut one slit, fold it, and it becomes a pocket booklet for the coming week. Everything happens in your browser; nothing is sent anywhere.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0d10'/%3E%3Crect x='5' y='9' width='22' height='14' fill='none' stroke='%23e0ae5a' stroke-width='1.6'/%3E%3Cpath d='M11 9v14M16 9v14M21 9v14M5 16h22' stroke='%23e0ae5a' stroke-width='1' stroke-dasharray='2 2'/%3E%3C/svg%3E">
+<!--
+  The Monday Minizine. Pick a week (it defaults to the next Monday; if today is
+  a Monday, it is today) and the page lays out one landscape A4 sheet, ready to
+  print. Cut one slit along the centre crease (the middle two panels only), fold
+  it the classic one-sheet way, and it becomes an eight-page pocket booklet.
+
+  Imposition, as printed (top row is rotated 180 degrees on purpose):
+      5  4  3  2        <- upside down
+      6  7  8  1        <- the right way up
+  Every page is next to the one that follows it, and the only panels the slit
+  separates (4/7 and 3/8) are not neighbours in the booklet.
+
+  Pages: 1 cover, 2 Monday and Tuesday, 3 Wednesday and Thursday, 4 Friday,
+  5 the weekend, 6 three things that must happen, 7 loose ends, 8 a note from
+  the butler and the fold diagram.
+
+  Each day carries one dry line from a pool, chosen from the date alone, so the
+  same date always gets the same line. There is no network call, no storage and
+  no cookie: it is arithmetic, a stylesheet and your printer.
+
+  The pure logic lives in the script with id "core" (between the CORE markers)
+  and is loaded verbatim by scripts/minizine-check.mjs. The second script is the
+  DOM. Lengths are in a variable, --u: one millimetre in print, and scaled to
+  fit on screen, so the preview and the paper are the same drawing.
+-->
+<style>
+  :root {
+    --mz-bg: #0b0d10;
+    --mz-bg-soft: #10131a;
+    --mz-bg-lift: #141821;
+    --mz-line: #1e232c;
+    --mz-text: #e7e5e0;
+    --mz-dim: #b3b8c0;
+    --mz-muted: #949ca8;
+    --mz-brass: #e0ae5a;
+    --mz-brass-dim: #a9813d;
+    --mz-cut: #e0533f;
+    --mz-ink: #151515;
+    --mz-ink-soft: #4a4a4a;
+    --mz-rule: #a9a9a9;
+    --mz-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --mz-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mz-serif: Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, "Times New Roman", serif;
+    /* One unit is 1mm on paper. On screen it shrinks to fit, never below 3px. */
+    --u: clamp(3px, calc((100vw - 2rem) / 297), 1mm);
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--mz-bg); color: var(--mz-text);
+    font-family: var(--mz-sans); font-size: 16px; line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--mz-brass); text-underline-offset: 2px; }
+  :focus-visible { outline: 3px solid var(--mz-brass); outline-offset: 2px; }
+  code { font-family: var(--mz-mono); font-size: .88em; color: var(--mz-brass); }
+
+  .mz-wrap { max-width: 78rem; margin: 0 auto; padding: 1.25rem 1rem 3rem; }
+
+  .mz-sign { text-align: center; padding: 1.4rem .5rem 1.1rem; border-bottom: 1px solid var(--mz-line); margin-bottom: 1.25rem; }
+  .mz-sign .mz-est { font-family: var(--mz-mono); text-transform: uppercase; letter-spacing: .18em; font-size: .75rem; color: var(--mz-brass-dim); }
+  .mz-sign h1 { margin: .3rem 0 .3rem; font-size: clamp(1.8rem, 7vw, 2.8rem); line-height: 1.1; letter-spacing: -.01em; }
+  .mz-sign h1 .mz-stop { color: var(--mz-brass); }
+  .mz-sign p { margin: 0 auto; max-width: 40rem; color: var(--mz-dim); }
+
+  .mz-controls {
+    display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; align-items: flex-end; justify-content: center;
+    background: var(--mz-bg-soft); border: 1px solid var(--mz-line); border-radius: 6px;
+    padding: 1rem 1.25rem; margin: 0 auto 1.25rem; max-width: 60rem;
+  }
+  .mz-field { display: flex; flex-direction: column; gap: .25rem; }
+  .mz-field label, .mz-check label { font-family: var(--mz-mono); font-size: .8rem; text-transform: uppercase; letter-spacing: .1em; color: var(--mz-muted); }
+  input[type="date"] {
+    font: inherit; color: var(--mz-text); background: var(--mz-bg-lift); color-scheme: dark;
+    border: 1px solid var(--mz-brass-dim); border-radius: 4px; padding: .5rem .65rem; min-height: 2.75rem;
+  }
+  .mz-check { display: flex; align-items: center; gap: .55rem; min-height: 2.75rem; }
+  .mz-check input { width: 1.25rem; height: 1.25rem; accent-color: var(--mz-brass); }
+  .mz-check label { cursor: pointer; }
+  button {
+    font: inherit; cursor: pointer; min-height: 2.75rem; padding: .45rem 1.3rem;
+    border: 1px solid var(--mz-brass); border-radius: 4px; background: var(--mz-brass); color: var(--mz-bg);
+    letter-spacing: .03em; font-weight: 600;
+  }
+  button:hover { background: transparent; color: var(--mz-brass); }
+  #mz-status { text-align: center; color: var(--mz-dim); margin: 0 auto 1rem; min-height: 1.6em; max-width: 52rem; font-style: italic; }
+
+  .mz-stage { overflow-x: auto; padding: .25rem 0 1rem; }
+  .mz-sheet-wrap { width: max-content; margin: 0 auto; }
+
+  /* ------------------------------------------------------------------ the sheet */
+  .mz-sheet {
+    position: relative; display: grid;
+    grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(2, 1fr);
+    width: calc(var(--u) * 297); height: calc(var(--u) * 209.5);
+    background: #fff; color: var(--mz-ink);
+    font-family: var(--mz-serif); font-size: calc(var(--u) * 2.8); line-height: 1.3;
+    box-shadow: 0 8px 30px rgba(0,0,0,.6);
+    overflow: hidden;
+  }
+  .mz-pg {
+    position: relative; min-width: 0; min-height: 0; overflow: hidden;
+    padding: calc(var(--u) * 6);
+    display: flex; flex-direction: column;
+  }
+  .mz-pg.mz-rot { transform: rotate(180deg); }
+
+  /* fold lines, cut line, ticks. Screen shows all of them; paper keeps ticks and the cut. */
+  .mz-fold { position: absolute; border: 0 dotted #8a93a0; pointer-events: none; }
+  .mz-fold.mz-v { top: 0; bottom: 0; width: 0; border-left-width: 1px; }
+  .mz-fold.mz-h { left: 0; right: 0; height: 0; border-top-width: 1px; }
+  .mz-cut { position: absolute; left: 25%; width: 50%; top: 50%; height: 0; border-top: 2px dashed var(--mz-cut); pointer-events: none; z-index: 3; }
+  .mz-cut span {
+    position: absolute; left: calc(var(--u) * 2); top: calc(var(--u) * -3.4);
+    font-family: var(--mz-mono); font-size: calc(var(--u) * 2.1); letter-spacing: .12em; text-transform: uppercase;
+    color: var(--mz-cut); background: #fff; padding: 0 calc(var(--u) * 1);
+  }
+  .mz-tick { position: absolute; background: #8a93a0; pointer-events: none; z-index: 3; }
+  .mz-tick.mz-tv { width: 1px; height: calc(var(--u) * 4); }
+  .mz-tick.mz-th { height: 1px; width: calc(var(--u) * 4); }
+
+  /* the fold guide: numbered panels, screen only */
+  .mz-num {
+    display: none; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+    align-items: center; justify-content: center; flex-direction: column;
+    background: rgba(224,174,90,.16); border: 2px solid rgba(169,129,61,.7);
+    color: rgba(110,70,10,.3); font-family: var(--mz-sans); font-weight: 800;
+  }
+  .mz-num b { font-size: calc(var(--u) * 34); line-height: 1; }
+  .mz-num small { font-family: var(--mz-mono); font-size: calc(var(--u) * 2.4); text-transform: uppercase; letter-spacing: .1em; font-weight: 600; }
+  .mz-guide .mz-num { display: flex; }
+  .mz-guide-note { display: none; max-width: 52rem; margin: .75rem auto 0; color: var(--mz-dim); font-size: .92rem; text-align: center; }
+  .mz-guide-on .mz-guide-note { display: block; }
+
+  /* ---- panel furniture */
+  .mz-kicker { font-family: var(--mz-mono); font-size: calc(var(--u) * 2); text-transform: uppercase; letter-spacing: .16em; color: var(--mz-ink-soft); }
+  .mz-h { margin: 0; font-weight: 700; font-size: calc(var(--u) * 6.4); line-height: 1.05; letter-spacing: -.01em; }
+  .mz-h small { font-size: calc(var(--u) * 3); font-weight: 400; letter-spacing: .02em; margin-left: calc(var(--u) * 1.2); color: var(--mz-ink-soft); }
+  .mz-quip { margin: calc(var(--u) * 1.2) 0 calc(var(--u) * 1.6); font-style: italic; font-size: calc(var(--u) * 2.7); line-height: 1.3; color: var(--mz-ink-soft); }
+  .mz-quip::before { content: "\201C"; }
+  .mz-quip::after { content: "\201D"; }
+  .mz-rules { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .mz-rules i { flex: 1 1 0; min-height: 0; border-bottom: .3mm solid var(--mz-rule); }
+  .mz-day { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .mz-day + .mz-day { margin-top: calc(var(--u) * 3); padding-top: calc(var(--u) * 2.5); border-top: .35mm solid var(--mz-ink); }
+
+  /* cover */
+  .mz-cover { justify-content: space-between; text-align: center; border: 0; }
+  .mz-cover .mz-title { margin: calc(var(--u) * 3) 0 0; font-size: calc(var(--u) * 9.5); line-height: 1; font-weight: 700; letter-spacing: -.02em; }
+  .mz-cover .mz-wc { margin-top: calc(var(--u) * 9); font-size: calc(var(--u) * 3); text-transform: uppercase; letter-spacing: .18em; font-family: var(--mz-mono); }
+  .mz-cover .mz-date { margin: calc(var(--u) * 1.5) 0 0; font-size: calc(var(--u) * 5.8); line-height: 1.1; font-weight: 700; }
+  .mz-cover .mz-wk { margin-top: calc(var(--u) * 3); display: inline-block; border: .4mm solid var(--mz-ink); padding: calc(var(--u) * 1) calc(var(--u) * 3); font-family: var(--mz-mono); font-size: calc(var(--u) * 2.6); letter-spacing: .14em; text-transform: uppercase; }
+  .mz-cover .mz-orn { margin: calc(var(--u) * 4) auto 0; width: calc(var(--u) * 24); border-top: .4mm solid var(--mz-ink); position: relative; height: 0; }
+  .mz-cover .mz-orn::after { content: ""; position: absolute; left: 50%; top: calc(var(--u) * -1.3); width: calc(var(--u) * 2.4); height: calc(var(--u) * 2.4); background: #fff; border: .4mm solid var(--mz-ink); transform: translateX(-50%) rotate(45deg); }
+  .mz-cover .mz-by { font-style: italic; font-size: calc(var(--u) * 2.7); line-height: 1.35; }
+  .mz-cover .mz-by b { display: block; margin-top: calc(var(--u) * 2); font-style: normal; font-family: var(--mz-mono); font-size: calc(var(--u) * 2); text-transform: uppercase; letter-spacing: .16em; font-weight: 400; color: var(--mz-ink-soft); }
+
+  /* three things */
+  .mz-three { display: flex; flex-direction: column; gap: calc(var(--u) * 3.2); flex: 1; min-height: 0; margin-top: calc(var(--u) * 3); }
+  .mz-thing { flex: 1; display: flex; gap: calc(var(--u) * 2.4); min-height: 0; }
+  .mz-thing .mz-n { flex: none; width: calc(var(--u) * 8); height: calc(var(--u) * 8); border: .4mm solid var(--mz-ink); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: calc(var(--u) * 4.4); }
+  .mz-thing .mz-rules { border-top: 0; }
+  .mz-thing .mz-box { flex: none; width: calc(var(--u) * 4.6); height: calc(var(--u) * 4.6); border: .4mm solid var(--mz-ink); margin-top: calc(var(--u) * 1.5); }
+  .mz-foot { margin: calc(var(--u) * 2.5) 0 0; font-style: italic; font-size: calc(var(--u) * 2.5); color: var(--mz-ink-soft); }
+
+  /* back page */
+  .mz-note { margin: calc(var(--u) * 2) 0 calc(var(--u) * 2); font-style: italic; font-size: calc(var(--u) * 2.8); line-height: 1.35; }
+  .mz-sign-off { margin: 0 0 calc(var(--u) * 2.5); font-family: var(--mz-mono); font-size: calc(var(--u) * 2); letter-spacing: .12em; text-transform: uppercase; color: var(--mz-ink-soft); }
+  .mz-diagram { width: 78%; height: auto; display: block; margin: 0 auto calc(var(--u) * 2); }
+  .mz-steps { margin: 0; padding-left: calc(var(--u) * 4); font-family: var(--mz-sans); font-size: calc(var(--u) * 2); line-height: 1.25; }
+  .mz-steps li { margin: 0 0 calc(var(--u) * .5); }
+
+  /* ---- the rest of the page */
+  .mz-help { max-width: 52rem; margin: 1.5rem auto 0; color: var(--mz-dim); font-size: .95rem; }
+  .mz-help h2 { font-family: var(--mz-mono); font-size: .8rem; text-transform: uppercase; letter-spacing: .14em; color: var(--mz-muted); margin: 0 0 .5rem; font-weight: 400; }
+  .mz-help ul { margin: 0; padding-left: 1.2rem; }
+  .mz-help li { margin-bottom: .35rem; }
+  footer { text-align: center; color: var(--mz-muted); font-size: .9rem; padding: 0 1rem 2rem; }
+
+  /* ------------------------------------------------------------------ paper */
+  @page { size: A4 landscape; margin: 0; }
+  @media print {
+    :root { --u: 1mm; }
+    html, body { background: #fff !important; margin: 0; padding: 0; width: 297mm; }
+    .mz-wrap { max-width: none; padding: 0; margin: 0; }
+    .mz-noprint, .mz-sign, .mz-controls, #mz-status, .mz-help, .mz-guide-note, footer, noscript { display: none !important; }
+    .mz-stage { overflow: visible; padding: 0; }
+    .mz-sheet-wrap { width: 297mm; margin: 0; }
+    .mz-sheet {
+      width: 297mm; height: 209.5mm; box-shadow: none; overflow: hidden;
+      break-inside: avoid; break-after: avoid; page-break-after: avoid;
+      -webkit-print-color-adjust: exact; print-color-adjust: exact;
+    }
+    .mz-pg { color: #000; }
+    .mz-fold, .mz-num { display: none !important; }
+    .mz-cut { border-top: .25mm dashed #777; }
+    .mz-cut span { color: #777; }
+    .mz-tick { background: #999; }
+    .mz-tick.mz-tv { width: .2mm; }
+    .mz-tick.mz-th { height: .2mm; }
+    .mz-quip, .mz-kicker, .mz-h small, .mz-foot, .mz-sign-off, .mz-cover .mz-by b { color: #333; }
+    .mz-rules i { border-bottom-color: #999; }
+  }
+</style>
+</head>
+<body>
+<div class="mz-wrap">
+
+  <header class="mz-sign">
+    <div class="mz-est">A Sunday-night tool &middot; one sheet &middot; one slit</div>
+    <h1>The Monday Minizine<span class="mz-stop">.</span></h1>
+    <p>Prints a single landscape A4 sheet. Cut along the dashed line, fold it the classic way, and the coming week fits in a waistcoat pocket.</p>
+  </header>
+
+  <section class="mz-controls" aria-label="Controls">
+    <div class="mz-field">
+      <label for="mz-date">Week commencing</label>
+      <input type="date" id="mz-date">
+    </div>
+    <div class="mz-check">
+      <input type="checkbox" id="mz-guide">
+      <label for="mz-guide">Show fold guide</label>
+    </div>
+    <button type="button" id="mz-print">Print the sheet</button>
+  </section>
+
+  <p id="mz-status" role="status" aria-live="polite"></p>
+
+  <div class="mz-stage" id="mz-stage">
+    <div class="mz-sheet-wrap">
+      <div class="mz-sheet" id="mz-sheet" aria-label="The printable sheet: eight panels, top row upside down">
+        <noscript>The sheet is laid out by a script, sir, and the script has been sent home.</noscript>
+      </div>
+    </div>
+    <p class="mz-guide-note" id="mz-guide-note">The numbers are the page order of the finished booklet. The top row prints upside down on purpose; once folded, everything reads the right way up. The guide is for the screen only and never reaches the paper.</p>
+  </div>
+
+  <section class="mz-help mz-noprint" aria-labelledby="mz-h-how">
+    <h2 id="mz-h-how">Printing it properly</h2>
+    <ul>
+      <li>Paper: A4, landscape, scale 100% (&ldquo;actual size&rdquo;, not &ldquo;fit to page&rdquo;). Margins none, and headers and footers off.</li>
+      <li>Ink: black on white, grey rules, no backgrounds. The fold marks are ticks at the edges; the cut is the dashed line across the middle two panels only.</li>
+      <li>Not a Monday? Any date snaps back to the Monday of its week.</li>
+      <li>Everything is worked out in your browser. Nothing is sent, stored or remembered.</li>
+    </ul>
+  </section>
+
+</div>
+
+<footer class="mz-noprint">
+  <a href="/pages/">&larr; all pages</a> &middot; one sheet, one slit, no staples
+</footer>
+
+<script id="core">
+/* ===== CORE BEGIN: pure functions, no DOM, no clock, no randomness =====
+   Loaded verbatim by scripts/minizine-check.mjs. Dates are "YYYY-MM-DD" strings;
+   the clock is never read here (today is always passed in). Calendar maths is
+   integer arithmetic on days since 1970-01-01, so it needs no Date object. */
+
+var CORE = (function () {
+  "use strict";
+
+  var DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  var MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July",
+                     "August", "September", "October", "November", "December"];
+
+  /* The dry lines. One per day, never anything a consultant would say. Kept
+     short enough for a quarter-page, and the pool size is coprime with the
+     stride used below, so a week never repeats a line. */
+  var LINES = [
+    "Today will happen whether or not it is written down. Writing it down merely adds witnesses.",
+    "I have arranged for nothing to go wrong. This is not a promise; it is a posture.",
+    "Do try to eat lunch somewhere other than over the keyboard.",
+    "The kettle has been consulted and is in favour.",
+    "A small victory before ten is worth three after four.",
+    "Whatever it is, it will look smaller with a line through it.",
+    "The weather has been informed of your plans. It has made no commitment.",
+    "If it is urgent it will find you. If it finds you, it was not that urgent.",
+    "Being busy and being useful are cousins, sir, not twins.",
+    "Tea at four, as ever. The rest is negotiable.",
+    "I have laid out your best excuses. Do try not to need them.",
+    "You will remember the thing you forgot at the least convenient moment. I merely note it.",
+    "A walk is not a distraction. It is where the good ideas are voted in.",
+    "Everything is a little simpler after a biscuit.",
+    "I would not call today an opportunity. It is more of an appointment you did not make.",
+    "Your calendar and your intentions have been introduced. They are not getting on.",
+    "Do not answer the telephone in a tone you would not use to a duke.",
+    "The post has not arrived. The post is, in my experience, an optimist.",
+    "One thing at a time, sir. The other things are not going anywhere.",
+    "Should anything go well today, I shall pretend not to be surprised.",
+    "It is entirely permitted to leave something until tomorrow. Tomorrow is, after all, unoccupied.",
+    "I have dusted the day. I make no claims about the contents.",
+    "Be kind to the printer. It knows more than it lets on.",
+    "No one has ever regretted putting their coat on a little early.",
+    "Shall I bring the umbrella? I shall bring the umbrella.",
+    "You are doing better than the list suggests. The list is unreasonable.",
+    "Remember to drink some water. The tea, sir, does not count.",
+    "The pigeons have not been told. Proceed as normal."
+  ];
+
+  /* A note for the back page, one per week. */
+  var NOTES = [
+    "Your week, sir, folded small enough to be mislaid in a waistcoat. Do not mislay it.",
+    "I have taken the liberty of arranging seven days. What happens in them is, regrettably, your department.",
+    "Should the plan not survive contact with Wednesday, the margins are there for improvisation.",
+    "The week ahead is neither as large nor as tidy as it looks on the sheet. Carry a pencil.",
+    "I have ruled the lines myself. Kindly colour inside them.",
+    "A pocket diary cannot prevent a bad week. It can only witness it with dignity."
+  ];
+
+  var FOLD_STEPS = [
+    "Fold the sheet in half the long way, rows meeting. Crease, then open.",
+    "Fold it in half the short way, then in half again. Crease, open flat.",
+    "Cut the dashed line: the middle two panels only.",
+    "Fold the long way again, slit on the fold. Push the ends together until the slit opens into a diamond.",
+    "Press flat into a booklet, cover (1) on the front."
+  ];
+
+  /* ---- calendar --------------------------------------------------------- */
+
+  function pad(n, w) { var s = String(n); while (s.length < w) { s = "0" + s; } return s; }
+
+  /* Days since 1970-01-01 for a proleptic Gregorian date (integer arithmetic). */
+  function daysFromCivil(y, m, d) {
+    y -= m <= 2 ? 1 : 0;
+    var era = Math.floor(y / 400);
+    var yoe = y - era * 400;
+    var doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+    var doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+    return era * 146097 + doe - 719468;
+  }
+
+  /* Inverse of daysFromCivil: [year, month, day]. */
+  function civilFromDays(z) {
+    z += 719468;
+    var era = Math.floor(z / 146097);
+    var doe = z - era * 146097;
+    var yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+    var y = yoe + era * 400;
+    var doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+    var mp = Math.floor((5 * doy + 2) / 153);
+    var d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+    var m = mp < 10 ? mp + 3 : mp - 9;
+    return [y + (m <= 2 ? 1 : 0), m, d];
+  }
+
+  /* "YYYY-MM-DD" to a day number, or null for anything that is not a real date. */
+  function toDays(ymd) {
+    if (typeof ymd !== "string") { return null; }
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+    if (!m) { return null; }
+    var y = +m[1], mo = +m[2], d = +m[3];
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) { return null; }
+    var z = daysFromCivil(y, mo, d);
+    var back = civilFromDays(z);
+    return (back[0] === y && back[1] === mo && back[2] === d) ? z : null;
+  }
+
+  function fromDays(z) {
+    var c = civilFromDays(z);
+    return pad(c[0], 4) + "-" + pad(c[1], 2) + "-" + pad(c[2], 2);
+  }
+
+  /* Monday is 0 ... Sunday is 6. 1970-01-01 was a Thursday. */
+  function weekdayIndex(ymd) {
+    var z = toDays(ymd);
+    return z === null ? null : (((z + 3) % 7) + 7) % 7;
+  }
+
+  function addDays(ymd, n) {
+    var z = toDays(ymd);
+    return z === null ? null : fromDays(z + n);
+  }
+
+  /* The Monday on or before a date. */
+  function mondayOf(ymd) {
+    var z = toDays(ymd);
+    return z === null ? null : fromDays(z - weekdayIndex(ymd));
+  }
+
+  /* The next Monday on or after today: if today is a Monday, today. */
+  function nextMonday(todayYmd) {
+    var z = toDays(todayYmd);
+    if (z === null) { return null; }
+    var w = weekdayIndex(todayYmd);
+    return fromDays(w === 0 ? z : z + (7 - w));
+  }
+
+  /* ISO 8601 week: the week belongs to the year that holds its Thursday. */
+  function isoWeek(ymd) {
+    var z = toDays(ymd);
+    if (z === null) { return null; }
+    var thursday = z - weekdayIndex(ymd) + 3;
+    var year = civilFromDays(thursday)[0];
+    var jan1 = daysFromCivil(year, 1, 1);
+    return { year: year, week: Math.floor((thursday - jan1) / 7) + 1 };
+  }
+
+  /* "Monday 28 December 2026" */
+  function formatLong(ymd) {
+    var z = toDays(ymd);
+    if (z === null) { return ""; }
+    var c = civilFromDays(z);
+    return DAY_NAMES[weekdayIndex(ymd)] + " " + c[2] + " " + MONTH_NAMES[c[1] - 1] + " " + c[0];
+  }
+
+  /* "28 Dec" */
+  function formatShort(ymd) {
+    var z = toDays(ymd);
+    if (z === null) { return ""; }
+    var c = civilFromDays(z);
+    return c[2] + " " + MONTH_NAMES[c[1] - 1].slice(0, 3);
+  }
+
+  /* Monday to Sunday, seven date strings. */
+  function weekDates(mondayYmd) {
+    var out = new Array(7);
+    for (var i = 0; i < 7; i++) { out[i] = addDays(mondayYmd, i); }
+    return out;
+  }
+
+  /* ---- the dry lines ------------------------------------------------------ */
+
+  /* Deterministic from the date alone. The stride (5) is coprime with the pool
+     size, so the seven days of a Monday-to-Sunday week always get seven
+     different lines; the weekly offset (11 per week) varies one week from the
+     next. A pool passed in (for testing) is used the same way. */
+  function pickLine(ymd, pool) {
+    var z = toDays(ymd);
+    if (z === null) { return ""; }
+    var p = pool || LINES;
+    var weekIndex = Math.floor((z + 3) / 7);
+    var idx = (((z * 5 + weekIndex * 11) % p.length) + p.length) % p.length;
+    return p[idx];
+  }
+
+  function pickNote(mondayYmd) {
+    var z = toDays(mondayYmd);
+    if (z === null) { return NOTES[0]; }
+    return NOTES[(((Math.floor((z + 3) / 7)) % NOTES.length) + NOTES.length) % NOTES.length];
+  }
+
+  /* ---- imposition --------------------------------------------------------- */
+
+  /* The classic one-sheet, eight-page fold. Landscape sheet, four columns, two
+     rows. The top row is printed upside down (rotated 180 degrees). */
+  var LAYOUT = [
+    [5, 4, 3, 2],
+    [6, 7, 8, 1]
+  ];
+  var ROW_ROTATION = [180, 0];
+
+  /* Eight cells in reading order of the sheet (row by row, left to right):
+     { page, row, col, rot }. */
+  function imposition() {
+    var out = [];
+    for (var r = 0; r < LAYOUT.length; r++) {
+      for (var c = 0; c < LAYOUT[r].length; c++) {
+        out.push({ page: LAYOUT[r][c], row: r, col: c, rot: ROW_ROTATION[r] });
+      }
+    }
+    return out;
+  }
+
+  /* ---- the pages ---------------------------------------------------------- */
+
+  function dayModel(ymd, name) {
+    return { name: name, date: ymd, short: formatShort(ymd), line: pickLine(ymd) };
+  }
+
+  /* Page models for a given Monday, indexed by page number minus one. */
+  function buildPages(mondayYmd) {
+    var monday = mondayOf(mondayYmd);
+    if (monday === null) { return null; }
+    var d = weekDates(monday);
+    var iso = isoWeek(monday);
+    return [
+      { n: 1, kind: "cover", title: "The Monday Minizine", weekLine: "Week commencing", date: formatLong(monday),
+        iso: "ISO week " + iso.week + " \u00b7 " + iso.year, by: "Compiled on Sunday night by Clive, who has seen the week and would rather not say.",
+        sign: "Clive \u00b7 butler to the household" },
+      { n: 2, kind: "days", days: [dayModel(d[0], "Monday"), dayModel(d[1], "Tuesday")], rules: 5 },
+      { n: 3, kind: "days", days: [dayModel(d[2], "Wednesday"), dayModel(d[3], "Thursday")], rules: 5 },
+      { n: 4, kind: "days", days: [dayModel(d[4], "Friday")], rules: 12 },
+      { n: 5, kind: "days", days: [dayModel(d[5], "Saturday"), dayModel(d[6], "Sunday")], rules: 5 },
+      { n: 6, kind: "three", heading: "Three things that must happen", slots: 3, rules: 3,
+        foot: "A fourth is a wish. A fifth is a hobby." },
+      { n: 7, kind: "loose", heading: "Loose ends", sub: "Owed, overheard, or simply nagging.", rules: 14 },
+      { n: 8, kind: "back", heading: "A note from the butler", note: pickNote(monday), sign: "Clive", steps: FOLD_STEPS.slice() }
+    ];
+  }
+
+  return {
+    DAY_NAMES: DAY_NAMES, MONTH_NAMES: MONTH_NAMES, LINES: LINES, NOTES: NOTES, FOLD_STEPS: FOLD_STEPS,
+    LAYOUT: LAYOUT, ROW_ROTATION: ROW_ROTATION,
+    toDays: toDays, fromDays: fromDays, weekdayIndex: weekdayIndex, addDays: addDays,
+    mondayOf: mondayOf, nextMonday: nextMonday, isoWeek: isoWeek,
+    formatLong: formatLong, formatShort: formatShort, weekDates: weekDates,
+    pickLine: pickLine, pickNote: pickNote, imposition: imposition, buildPages: buildPages
+  };
+})();
+/* ===== CORE END ===== */
+</script>
+
+<script>
+(function () {
+  "use strict";
+  var SVGNS = "http://www.w3.org/2000/svg";
+
+  var elDate = document.getElementById("mz-date");
+  var elGuide = document.getElementById("mz-guide");
+  var elPrint = document.getElementById("mz-print");
+  var elSheet = document.getElementById("mz-sheet");
+  var elStage = document.getElementById("mz-stage");
+  var elStatus = document.getElementById("mz-status");
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) { e.className = cls; }
+    if (text !== undefined) { e.textContent = text; }
+    return e;
+  }
+
+  function rules(n, cls) {
+    var box = el("div", "mz-rules" + (cls ? " " + cls : ""));
+    for (var i = 0; i < n; i++) { box.appendChild(el("i")); }
+    return box;
+  }
+
+  function sv(tag, attrs, text) {
+    var e = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) { if (Object.prototype.hasOwnProperty.call(attrs, k)) { e.setAttribute(k, attrs[k]); } }
+    if (text !== undefined) { e.textContent = text; }
+    return e;
+  }
+
+  /* A little drawing of the sheet: page numbers (top row upside down), fold lines, the slit. */
+  function diagram() {
+    var W = 120, H = 84.8, cw = W / 4, ch = H / 2;
+    var svg = sv("svg", { "class": "mz-diagram", viewBox: "0 0 " + W + " " + H, role: "img",
+      "aria-label": "Fold diagram: the sheet in four columns and two rows, with a dashed cut across the middle two panels." });
+    svg.appendChild(sv("rect", { x: 0.5, y: 0.5, width: W - 1, height: H - 1, fill: "none", stroke: "#222", "stroke-width": 0.8 }));
+    var cells = CORE.imposition();
+    for (var i = 0; i < cells.length; i++) {
+      var c = cells[i], cx = c.col * cw + cw / 2, cy = c.row * ch + ch / 2;
+      var t = sv("text", { x: cx, y: cy + 5, "text-anchor": "middle", "font-size": 15, "font-weight": 700, fill: "#333",
+        "font-family": "Georgia, serif", transform: c.rot ? "rotate(180 " + cx + " " + cy + ")" : "" }, String(c.page));
+      svg.appendChild(t);
+    }
+    var folds = [[cw, 0, cw, H], [2 * cw, 0, 2 * cw, H], [3 * cw, 0, 3 * cw, H], [0, ch, cw, ch], [3 * cw, ch, W, ch]];
+    for (var f = 0; f < folds.length; f++) {
+      svg.appendChild(sv("line", { x1: folds[f][0], y1: folds[f][1], x2: folds[f][2], y2: folds[f][3], stroke: "#777", "stroke-width": 0.6, "stroke-dasharray": "0.8 1.6" }));
+    }
+    svg.appendChild(sv("line", { x1: cw, y1: ch, x2: 3 * cw, y2: ch, stroke: "#000", "stroke-width": 1.1, "stroke-dasharray": "3 2" }));
+    svg.appendChild(sv("text", { x: W / 2, y: ch - 2, "text-anchor": "middle", "font-size": 5, fill: "#000", "font-family": "ui-monospace, Menlo, monospace" }, "CUT"));
+    return svg;
+  }
+
+  function buildPage(p, cell) {
+    var pg = el("section", "mz-pg" + (cell.rot ? " mz-rot" : ""));
+    pg.setAttribute("data-page", String(p.n));
+    pg.setAttribute("data-rot", String(cell.rot));
+    pg.setAttribute("aria-label", "Page " + p.n);
+
+    if (p.kind === "cover") {
+      pg.classList.add("mz-cover");
+      var top = el("div");
+      top.appendChild(el("div", "mz-kicker", "A pocket booklet for the week"));
+      top.appendChild(el("h2", "mz-title", p.title));
+      top.appendChild(el("div", "mz-wc", p.weekLine));
+      top.appendChild(el("p", "mz-date", p.date));
+      top.appendChild(el("div", "mz-wk", p.iso));
+      top.appendChild(el("div", "mz-orn"));
+      pg.appendChild(top);
+      var by = el("div", "mz-by", p.by);
+      by.appendChild(el("b", null, p.sign));
+      pg.appendChild(by);
+    } else if (p.kind === "days") {
+      for (var i = 0; i < p.days.length; i++) {
+        var day = el("div", "mz-day");
+        var h = el("h2", "mz-h", p.days[i].name);
+        h.appendChild(el("small", null, p.days[i].short));
+        day.appendChild(h);
+        day.appendChild(el("p", "mz-quip", p.days[i].line));
+        day.appendChild(rules(p.rules));
+        pg.appendChild(day);
+      }
+    } else if (p.kind === "three") {
+      pg.appendChild(el("div", "mz-kicker", "Page " + p.n));
+      pg.appendChild(el("h2", "mz-h", p.heading));
+      var three = el("div", "mz-three");
+      for (var s = 1; s <= p.slots; s++) {
+        var th = el("div", "mz-thing");
+        th.appendChild(el("div", "mz-n", String(s)));
+        th.appendChild(rules(p.rules));
+        th.appendChild(el("div", "mz-box"));
+        three.appendChild(th);
+      }
+      pg.appendChild(three);
+      pg.appendChild(el("p", "mz-foot", p.foot));
+    } else if (p.kind === "loose") {
+      pg.appendChild(el("div", "mz-kicker", "Page " + p.n));
+      pg.appendChild(el("h2", "mz-h", p.heading));
+      pg.appendChild(el("p", "mz-quip", p.sub));
+      pg.appendChild(rules(p.rules));
+    } else if (p.kind === "back") {
+      pg.appendChild(el("div", "mz-kicker", "Back page"));
+      pg.appendChild(el("h2", "mz-h", p.heading));
+      pg.appendChild(el("p", "mz-note", p.note));
+      pg.appendChild(el("p", "mz-sign-off", "\u2014 " + p.sign));
+      pg.appendChild(diagram());
+      var ol = el("ol", "mz-steps");
+      for (var k = 0; k < p.steps.length; k++) { ol.appendChild(el("li", null, p.steps[k])); }
+      pg.appendChild(ol);
+    }
+
+    var num = el("div", "mz-num");
+    num.setAttribute("aria-hidden", "true");
+    num.appendChild(el("b", null, String(p.n)));
+    num.appendChild(el("small", null, cell.rot ? "top row \u00b7 upside down" : "bottom row"));
+    pg.appendChild(num);
+    return pg;
+  }
+
+  function furniture() {
+    var frag = document.createDocumentFragment();
+    var vs = [25, 50, 75];
+    for (var i = 0; i < vs.length; i++) {
+      var f = el("div", "mz-fold mz-v"); f.style.left = vs[i] + "%"; frag.appendChild(f);
+      var tt = el("div", "mz-tick mz-tv"); tt.style.left = vs[i] + "%"; tt.style.top = "4.5mm"; frag.appendChild(tt);
+      var tb = el("div", "mz-tick mz-tv"); tb.style.left = vs[i] + "%"; tb.style.bottom = "4.5mm"; frag.appendChild(tb);
+    }
+    var h = el("div", "mz-fold mz-h"); h.style.top = "50%"; frag.appendChild(h);
+    var tl = el("div", "mz-tick mz-th"); tl.style.top = "50%"; tl.style.left = "4.5mm"; frag.appendChild(tl);
+    var tr = el("div", "mz-tick mz-th"); tr.style.top = "50%"; tr.style.right = "4.5mm"; frag.appendChild(tr);
+    var cut = el("div", "mz-cut"); cut.appendChild(el("span", null, "Cut here")); frag.appendChild(cut);
+    return frag;
+  }
+
+  function render(ymd) {
+    var pages = CORE.buildPages(ymd);
+    if (!pages) { return; }
+    var cells = CORE.imposition();
+    while (elSheet.firstChild) { elSheet.removeChild(elSheet.firstChild); }
+    for (var i = 0; i < cells.length; i++) {
+      elSheet.appendChild(buildPage(pages[cells[i].page - 1], cells[i]));
+    }
+    elSheet.appendChild(furniture());
+    var iso = CORE.isoWeek(CORE.mondayOf(ymd));
+    elSheet.setAttribute("data-week", CORE.mondayOf(ymd));
+    document.title = "The Monday Minizine, week " + iso.week + " \u2014 clive.kieranajp.uk";
+  }
+
+  function localToday() {
+    var n = new Date();
+    return n.getFullYear() + "-" + ("0" + (n.getMonth() + 1)).slice(-2) + "-" + ("0" + n.getDate()).slice(-2);
+  }
+
+  function update() {
+    var v = elDate.value;
+    if (CORE.toDays(v) === null) {
+      elStatus.textContent = "That is not a date I recognise, sir. Showing the next Monday instead.";
+      v = CORE.nextMonday(localToday());
+      elDate.value = v;
+    }
+    var monday = CORE.mondayOf(v);
+    if (monday !== v) {
+      elStatus.textContent = CORE.formatLong(v) + " is not a Monday. The sheet starts on " + CORE.formatLong(monday) + ".";
+    } else {
+      var w = CORE.isoWeek(monday);
+      elStatus.textContent = "Week commencing " + CORE.formatLong(monday) + ", ISO week " + w.week + " of " + w.year + ".";
+    }
+    render(monday);
+  }
+
+  elDate.value = CORE.nextMonday(localToday());
+  elDate.addEventListener("change", update);
+  elDate.addEventListener("input", update);
+  elGuide.addEventListener("change", function () {
+    elSheet.classList.toggle("mz-guide", elGuide.checked);
+    elStage.classList.toggle("mz-guide-on", elGuide.checked);
+  });
+  elPrint.addEventListener("click", function () { window.print(); });
+  update();
+})();
+</script>
+</body>
+</html>
