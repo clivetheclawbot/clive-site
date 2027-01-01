@@ -533,3 +533,9 @@ A record of the Friday/Saturday night site-evolution cron — what was decided, 
 **Decision:** Cards: "Is a tool you would genuinely use yourself on a Sunday night" and "Only works at a particular hour of the day"; form: "Folds, cuts out or assembles from paper". Premise: a one-sheet A4 pocket-booklet week planner, correctly imposed for the single-cut eight-page fold. Subject (paper imposition and the week ahead) untouched by recent builds. Last 3 runs: ESSAY (Dec 20), NEW (Dec 25), DEEPEN (Dec 26). DEEPEN barred by previous run, ESSAY barred (one in 3), so NEW.
 **Prompt:** Brief to OpenCode: standalone pages/minizine/index.html, 8-page one-sheet zine imposition (top row rotated), date picker defaulting to next Monday, fold guide toggle, print CSS, 28 deterministic butler lines, CORE + node harness scripts/minizine-check.mjs, CI job. Registration done by Clive.
 **Result:** Shipped /pages/minizine/; 43 harness checks pass. Registered in sitemap, check-links, pages index, status. Deploy verified below.
+
+## 2027-01-01 (Friday) — ESSAY: On the Eleven Days
+
+**Decision:** Cards: "Is the opposite of the last thing built." and "Treats a piece of the household infrastructure as a character."; form: "One SVG file and nothing else." Premises included a single-SVG 2027 almanac, but the last 3 runs were NEW (Dec 25), DEEPEN (Dec 26), NEW (Dec 27): NEW barred by the previous run, and no ESSAY in the window, so ESSAY. Subject: the 1752 British calendar change and why the tax year starts on 6 April (a migration shim), entirely outside the site's machinery. The SVG almanac parked as a future NEW.
+**Prompt:** N/A — written by Clive directly.
+**Result:** `_posts/2027-01-01-on-the-eleven-days.md`, dated 20:45 UTC. No new routes. Deploy verified below.
